@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     # SMS delivery for verification codes: "console" logs the message
     # (development only), "twilio" sends a real SMS.
     SMS_PROVIDER: str = "console"
+    SENDPK_API_KEY: str = ""
+    SENDPK_SENDER_ID: str = "8584"
+    SENDPK_TEMPLATE_ID: str = ""
     TWILIO_ACCOUNT_SID: str = ""
     TWILIO_AUTH_TOKEN: str = ""
     TWILIO_FROM_NUMBER: str = ""
@@ -43,6 +46,8 @@ class Settings(BaseSettings):
             errors.append("SECRET_KEY is required")
         if not self.REFRESH_SECRET_KEY:
             errors.append("REFRESH_SECRET_KEY is required — use a different value than SECRET_KEY")
+        if self.SMS_PROVIDER.lower() == "sendpk" and not self.SENDPK_API_KEY:
+            errors.append("SENDPK_API_KEY is required when SMS_PROVIDER=sendpk")
         if self.SMS_PROVIDER.lower() == "twilio" and not (
             self.TWILIO_ACCOUNT_SID and self.TWILIO_AUTH_TOKEN and self.TWILIO_FROM_NUMBER
         ):
