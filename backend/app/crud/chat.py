@@ -24,11 +24,16 @@ def get_or_create_thread(db: Session, donor_id: int, requester_id: int, blood_re
     try:
         db.execute(
             text(
-                "INSERT INTO chat_threads (donor_id, requester_id, blood_request_id, created_at) "
-                "VALUES (:donor_id, :requester_id, :blood_request_id, now()) "
+                "INSERT INTO chat_threads (public_id, donor_id, requester_id, blood_request_id, created_at) "
+                "VALUES (:public_id, :donor_id, :requester_id, :blood_request_id, CURRENT_TIMESTAMP) "
                 "ON CONFLICT DO NOTHING"
             ),
-            {"donor_id": donor_id, "requester_id": requester_id, "blood_request_id": blood_request_id},
+            {
+                "public_id": str(uuid.uuid4()),  # raw SQL bypasses the model's Python-side default
+                "donor_id": donor_id,
+                "requester_id": requester_id,
+                "blood_request_id": blood_request_id,
+            },
         )
         db.commit()
     except Exception:
@@ -112,3 +117,17 @@ def get_threads_for_requester(db: Session, requester_id: int, limit: int = 50, o
         .limit(limit)
         .all()
     )
+
+
+def backfill_thread_public_ids(db: Session) -> int:
+    """Give a public_id to threads created by the old raw INSERT (it left it NULL)."""
+    threads = db.query(ChatThread).filter(ChatThread.public_id.is_(None)).all()
+    for thread in threads:
+        thread.public_id = uuid.uuid4() if _uses_uuid_type() else str(uuid.uuid4())
+    if threads:
+        db.commit()
+    return len(threads)
+
+
+def _uses_uuid_type() -> bool:
+    return ChatThread.__table__.c.public_id.type.__class__.__name__.upper() == "UUID"

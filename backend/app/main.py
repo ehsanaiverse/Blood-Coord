@@ -29,6 +29,15 @@ logger = logging.getLogger(__name__)
 # In production, use `alembic upgrade head` instead.
 Base.metadata.create_all(bind=engine)
 
+# Heal chat threads created before public_id was set on the raw INSERT.
+from app.core.database import SessionLocal  # noqa: E402
+from app.crud.chat import backfill_thread_public_ids  # noqa: E402
+
+with SessionLocal() as _db:
+    _fixed = backfill_thread_public_ids(_db)
+    if _fixed:
+        logging.getLogger(__name__).info("Backfilled public_id on %d chat thread(s)", _fixed)
+
 app = FastAPI(title="Blood Coord API", version="0.1.0")
 
 
