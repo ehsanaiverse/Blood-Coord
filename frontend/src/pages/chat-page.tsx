@@ -8,7 +8,6 @@ import {
 import { useAuth } from "@/components/auth/auth-context";
 import { AuthGate } from "@/components/auth/auth-gate";
 import { api } from "@/lib/api";
-import { getToken } from "@/lib/auth-client";
 
 interface Message {
   sender_role: string;
@@ -36,8 +35,8 @@ export default function ChatPage() {
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    const token = getToken(role ?? "donor");
-    if (!token || !chatId) {
+    // Auth is a httpOnly cookie (not readable from JS); AuthGate guards the route.
+    if (!chatId) {
       navigate("/login");
       return;
     }
@@ -49,7 +48,7 @@ export default function ChatPage() {
         try {
           const data = await api.get<Message[]>(
             `/chat/threads/${chatId}/messages`,
-            token,
+            undefined,
             controller.signal
           );
           setMessages(data);
@@ -63,21 +62,24 @@ export default function ChatPage() {
         const thread = await api.post<Thread>(
           "/chat/threads",
           { request_public_id: chatId },
-          token,
+            undefined,
           controller.signal
         );
         setThreadId(thread.public_id);
 
         const data = await api.get<Message[]>(
           `/chat/threads/${thread.public_id}/messages`,
-          token,
+            undefined,
           controller.signal
         );
         setMessages(data);
-      } catch {
-        // thread may not have messages yet
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          setError("Could not open this chat. Please go back and try again.");
+        }
       } finally {
-        setLoading(false);
+        // An aborted run (effect re-run / unmount) must not end the loading state early.
+        if (!controller.signal.aborted) setLoading(false);
       }
     })();
 
@@ -90,17 +92,19 @@ export default function ChatPage() {
 
   async function handleSend(e: React.FormEvent) {
     e.preventDefault();
-    if (!newMessage.trim() || sending || !threadId) return;
-
-    const token = getToken(role ?? "donor");
-    if (!token) return;
+    if (!newMessage.trim() || sending) return;
+    if (!threadId) {
+      setError("This chat is not ready yet. Please go back and open it again.");
+      return;
+    }
+    setError(null);
 
     setSending(true);
     try {
       const msg = await api.post<Message>(
         `/chat/threads/${threadId}/messages`,
         { content: newMessage.trim() },
-        token
+        undefined
       );
       if (msg) {
         setMessages((prev) => [...prev, msg]);
@@ -242,12 +246,12 @@ export default function ChatPage() {
                     placeholder="Type a message…"
                     value={newMessage}
                     onChange={(e) => setNewMessage(e.target.value)}
-                    disabled={sending}
+                    disabled={sending || loading}
                     className="h-12 flex-1 rounded-full border border-ink-900/10 bg-bone-100 px-5 text-sm text-ink-900 placeholder:text-ink-400 transition-colors focus:border-blood-500 focus:outline-none focus:ring-2 focus:ring-blood-500/20"
                   />
                   <button
                     type="submit"
-                    disabled={sending || !newMessage.trim()}
+                    disabled={sending || loading || !newMessage.trim()}
                     className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-blood-600 text-white shadow-lg shadow-blood-600/20 transition-all hover:bg-blood-500 hover:shadow-blood-600/30 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     {sending ? (

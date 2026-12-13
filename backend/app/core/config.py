@@ -21,6 +21,25 @@ class Settings(BaseSettings):
     ]
     COOKIE_SECURE: bool = False  # Set True in production (HTTPS)
     COOKIE_DOMAIN: str | None = None
+    # Email delivery for verification codes (default OTP channel):
+    # "console" logs the message (development only), "smtp" sends real
+    # email via SMTP (Gmail app password, Brevo, ...).
+    EMAIL_PROVIDER: str = "console"
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM: str = ""
+    SMTP_USE_TLS: bool = True
+    # SMS delivery (alternative channel): "console" logs the message
+    # (development only), "twilio" sends a real SMS.
+    SMS_PROVIDER: str = "console"
+    SENDPK_API_KEY: str = ""
+    SENDPK_SENDER_ID: str = "8584"
+    SENDPK_TEMPLATE_ID: str = ""
+    TWILIO_ACCOUNT_SID: str = ""
+    TWILIO_AUTH_TOKEN: str = ""
+    TWILIO_FROM_NUMBER: str = ""
 
     model_config = SettingsConfigDict(
         env_file=(BASE_DIR / ".env", ".env"),
@@ -37,6 +56,22 @@ class Settings(BaseSettings):
             errors.append("SECRET_KEY is required")
         if not self.REFRESH_SECRET_KEY:
             errors.append("REFRESH_SECRET_KEY is required — use a different value than SECRET_KEY")
+        if self.EMAIL_PROVIDER.lower() == "smtp" and not (
+            self.SMTP_HOST and self.SMTP_USERNAME and self.SMTP_PASSWORD and self.SMTP_FROM
+        ):
+            errors.append(
+                "SMTP_HOST, SMTP_USERNAME, SMTP_PASSWORD and SMTP_FROM "
+                "are required when EMAIL_PROVIDER=smtp"
+            )
+        if self.SMS_PROVIDER.lower() == "sendpk" and not self.SENDPK_API_KEY:
+            errors.append("SENDPK_API_KEY is required when SMS_PROVIDER=sendpk")
+        if self.SMS_PROVIDER.lower() == "twilio" and not (
+            self.TWILIO_ACCOUNT_SID and self.TWILIO_AUTH_TOKEN and self.TWILIO_FROM_NUMBER
+        ):
+            errors.append(
+                "TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_FROM_NUMBER "
+                "are required when SMS_PROVIDER=twilio"
+            )
         if errors:
             raise ValueError("; ".join(errors))
         return self

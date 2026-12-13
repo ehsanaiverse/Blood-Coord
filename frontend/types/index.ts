@@ -18,6 +18,7 @@ export interface DonorSignup {
   gender: string;
   blood_group: BloodGroup;
   phone_number: string;
+  email: string;
   address: string;
   password: string;
   weight?: number;
@@ -37,11 +38,14 @@ export interface DonorProfile {
   last_donation_date?: string | null;
   available_to_donate: boolean;
   eligible_status: boolean;
+  phone_verified?: boolean;
+  email_verified?: boolean;
 }
 
 export interface RequesterSignup {
   name: string;
   phone_number: string;
+  email: string;
   address: string;
   password: string;
 }
@@ -51,6 +55,7 @@ export interface RequesterProfile {
   name: string;
   address: string;
   phone_verified: boolean;
+  email_verified?: boolean;
 }
 
 export interface BloodRequestCreate {

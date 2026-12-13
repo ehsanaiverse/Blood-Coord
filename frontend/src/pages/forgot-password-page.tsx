@@ -34,7 +34,7 @@ function ForgotPasswordInner() {
       }
       setPhone(fullPhone);
       setStep("code");
-      setSuccess("A verification code has been sent to your phone.");
+      setSuccess("A verification code has been sent to your email.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
     } finally {
@@ -199,7 +199,7 @@ export default function ForgotPasswordPage() {
   return (
     <AuthShell
       title="Reset password"
-      subtitle="Enter your phone number and we'll send you a verification code."
+      subtitle="Enter your phone number and we'll email you a verification code."
     >
       <Suspense fallback={null}>
         <ForgotPasswordInner />

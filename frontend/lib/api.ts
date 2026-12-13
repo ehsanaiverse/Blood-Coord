@@ -1,3 +1,4 @@
+import { ensureCsrfToken } from "./auth-client";
 // fetch wrapper to FastAPI
 
 const API_V1 = "/api/v1";
@@ -42,12 +43,6 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function getCsrfToken(): string {
-  if (typeof document === "undefined") return "";
-  const match = document.cookie.match(/csrf_token=([^;]+)/);
-  return match ? match[1] : "";
-}
-
 export async function apiRequest<T>(
   path: string,
   { body, token, headers, signal, ...rest }: Options = {}
@@ -71,7 +66,7 @@ export async function apiRequest<T>(
   const method = rest.method ?? "GET";
   if (method !== "GET") {
     finalHeaders["X-Requested-With"] = "XMLHttpRequest";
-    finalHeaders["X-CSRF-Token"] = getCsrfToken();
+    finalHeaders["X-CSRF-Token"] = await ensureCsrfToken();
   }
   const maxRetries =
     method === "GET"

@@ -8,6 +8,7 @@ from app.core.database import get_db
 from app.dependencies import get_current_donor, get_current_requester
 from app.crud.donor_request import (
     create_donor_request,
+    get_donor_request_by_donor_and_blood_request,
     get_incoming_requests_for_donor,
     get_accepted_requests_for_donor,
     get_connections_for_requester,
@@ -17,6 +18,7 @@ from app.crud.donor_request import (
 from app.crud.blood_request import get_blood_request_by_public_id
 from app.crud.donor import get_donor_by_public_id
 from app.crud.chat import get_or_create_thread
+from app.services.matching import DONOR_CAN_SUPPLY
 from app.models.donor import Donor
 from app.models.donor_request import DonorRequest
 from app.models.blood_request import BloodRequest
@@ -74,6 +76,54 @@ def send_request(
     db.add(notif)
     db.commit()
 
+    return _to_out(donor_request)
+
+
+@router.post("/offer", response_model=DonorRequestOut, status_code=status.HTTP_201_CREATED)
+def offer_to_donate(
+    blood_request_public_id: str,
+    current_donor: Donor = Depends(get_current_donor),
+    db: Session = Depends(get_db),
+):
+    """A donor volunteers for a matching blood request.
+
+    The donor has already agreed, so the connection is created as ACCEPTED
+    (same state as a requester invite the donor accepted): it appears in both
+    users' lists, opens a chat thread and notifies the requester.
+    """
+    blood_request = get_blood_request_by_public_id(db, blood_request_public_id)
+    if not blood_request:
+        raise HTTPException(status_code=404, detail="Blood request not found")
+    if blood_request.status != "PENDING":
+        raise HTTPException(status_code=400, detail="This blood request is no longer open")
+    if blood_request.blood_type not in DONOR_CAN_SUPPLY.get(current_donor.blood_group, []):
+        raise HTTPException(status_code=403, detail="Your blood group cannot supply this request")
+
+    donor_request = get_donor_request_by_donor_and_blood_request(db, current_donor.id, blood_request.id)
+    if donor_request and donor_request.status in ("ACCEPTED", "COMPLETED"):
+        return _to_out(donor_request)
+    if donor_request is None:
+        donor_request = create_donor_request(db, blood_request.id, blood_request.requester_id, current_donor.id)
+    donor_request.status = "ACCEPTED"
+    db.commit()
+    db.refresh(donor_request)
+
+    get_or_create_thread(
+        db,
+        donor_id=current_donor.id,
+        requester_id=blood_request.requester_id,
+        blood_request_id=blood_request.id,
+    )
+    db.add(
+        Notification(
+            requester_id=blood_request.requester_id,
+            title="A donor offered to help",
+            message=f"A donor is willing to donate for your blood request at {blood_request.hospital}",
+            type="donation",
+            blood_request_id=blood_request.id,
+        )
+    )
+    db.commit()
     return _to_out(donor_request)
 
 

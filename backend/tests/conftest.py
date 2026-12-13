@@ -7,12 +7,19 @@ _db_path = os.path.join(tempfile.mkdtemp(prefix="blood-coord-tests-"), "test.db"
 os.environ["DATABASE_URL"] = f"sqlite:///{_db_path}"
 os.environ["SECRET_KEY"] = "test-secret-key-for-pytest-only-0123456789"
 os.environ["REFRESH_SECRET_KEY"] = "test-refresh-key-for-pytest-only-9876543210"
+# Never send real email/SMS from tests, even if backend/.env enables SMTP.
+os.environ["EMAIL_PROVIDER"] = "console"
+os.environ["SMS_PROVIDER"] = "console"
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app import rate_limit
 from app.main import app
+
+
+def unique_email() -> str:
+    return f"user-{uuid.uuid4().hex[:12]}@example.com"
 
 
 def unique_phone() -> str:

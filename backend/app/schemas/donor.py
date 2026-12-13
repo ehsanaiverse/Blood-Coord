@@ -5,7 +5,7 @@ from typing import Optional
 
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from app.core.phone import PHONE_REGEX, normalize_phone
 from app.schemas.enums import BloodGroup
@@ -18,11 +18,17 @@ class DonorSignup(BaseModel):
     gender: str = Field(..., min_length=1, max_length=20)
     blood_group: BloodGroup
     phone_number: str = Field(..., pattern=PHONE_REGEX)
+    email: EmailStr
     address: str = Field(..., min_length=3, max_length=255)
     password: str = Field(..., min_length=8, max_length=72)
     weight: Optional[float] = Field(None, ge=30.0, le=300.0)
     health_status: Optional[str] = Field(None, max_length=255)
     last_donation_date: Optional[date] = None
+
+    @field_validator("email")
+    @classmethod
+    def _normalize_email(cls, v: str) -> str:
+        return v.strip().lower()
 
 
 class DonorLogin(BaseModel):
@@ -50,11 +56,11 @@ class DonorOut(BaseModel):
     eligible_status: bool
     available_to_donate: bool
     phone_verified: bool
-    # NOTE: phone_number is deliberately excluded from DonorOut —
-    # never expose it through general read endpoints.
+    email_verified: bool = False
+    # NOTE: phone_number and email are deliberately excluded from DonorOut —
+    # never expose them through general read endpoints.
 
 
 class SignupResponse(BaseModel):
     donor: DonorOut
     message: str
-    verify_code: str

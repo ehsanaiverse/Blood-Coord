@@ -18,11 +18,12 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
-from app.crud.requester import create_requester, get_requester_by_phone
+from app.crud.requester import create_requester, get_requester_by_email, get_requester_by_phone
 from app.models.verification_code import VerificationCode
 from app.rate_limit import check_rate_limit, reset_rate_limit
 from app.schemas.requester import RequesterOut, RequesterSignup, RequesterSignupResponse
 from app.schemas.token import Token
+from app.services.email import mask_email, send_email
 
 logger = logging.getLogger(__name__)
 
@@ -61,7 +62,9 @@ def _store_code(db: Session, phone: str, code: str, purpose: str, role: str = "r
     db.commit()
 
 
-def _verify_code(db: Session, phone: str, code: str, purpose: str, role: str = "requester") -> bool:
+def _verify_code(
+    db: Session, phone: str, code: str, purpose: str, role: str = "requester", consume: bool = True
+) -> bool:
     entry = (
         db.query(VerificationCode)
         .filter(
@@ -85,9 +88,26 @@ def _verify_code(db: Session, phone: str, code: str, purpose: str, role: str = "
         return False
     if not hmac.compare_digest(entry.code, code):
         return False
-    entry.used = True
-    db.commit()
+    if consume:
+        entry.used = True
+        db.commit()
     return True
+
+
+def _email_code(to: str, subject: str, body: str) -> None:
+    """Send an OTP email; a delivery failure becomes a clear 503, not a 500."""
+    try:
+        send_email(to, subject, body)
+    except RuntimeError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="We could not send the verification email. Please try again shortly.",
+        )
+
+
+def _limit_code_attempts(phone: str) -> None:
+    """Per-phone cap on guesses so a 6-digit code cannot be brute-forced."""
+    check_rate_limit(f"otp:requester:{phone}")
 
 
 def _set_auth_cookies(response: Response, access_token: str, refresh_token: str) -> None:
@@ -130,17 +150,35 @@ def signup_requester(request: Request, requester_in: RequesterSignup, db: Sessio
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="A requester with this phone number already exists.",
         )
+    if get_requester_by_email(db, requester_in.email):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A requester with this email already exists.",
+        )
     requester = create_requester(db, requester_in)
 
     phone = normalize_phone(requester_in.phone_number)
     code = f"{secrets.randbelow(1_000_000):06d}"
     _store_code(db, phone, code, "signup", role="requester")
+    try:
+        _email_code(
+            requester.email,
+            "Your Blood-Coord verification code",
+            f"Your Blood-Coord verification code is {code}. It expires in 10 minutes.",
+        )
+    except HTTPException:
+        # Don't leave an unverifiable account behind: the user must be able to retry signup.
+        db.query(VerificationCode).filter(
+            VerificationCode.phone_number == phone, VerificationCode.role == "requester"
+        ).delete()
+        db.delete(requester)
+        db.commit()
+        raise
     logger.info("[REQUESTER SIGNUP] Verification code generated for %s", phone)
 
     return {
         "requester": requester,
-        "message": "Signup successful. Please verify your phone.",
-        "verify_code": code,  # TODO: Remove in production — send via SMS only
+        "message": "Signup successful. A verification code was sent to your email ({mask}).".format(mask=mask_email(requester.email)),
     }
 
 
@@ -166,6 +204,11 @@ def login(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect phone number or password",
             headers={"WWW-Authenticate": "Bearer"},
+        )
+    if not requester.phone_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Email not verified. Please verify your email to sign in.",
         )
     reset_rate_limit(client_ip)
 
@@ -237,10 +280,20 @@ def forgot_password(req: ForgotPasswordRequest, request: Request, db: Session = 
             detail="No account found with this phone number.",
         )
 
+    if not requester.email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No email is on file for this account. Please contact support.",
+        )
     code = f"{secrets.randbelow(900000) + 100000}"
     _store_code(db, phone, code, "reset", role="requester")
+    _email_code(
+        requester.email,
+        "Your Blood-Coord password reset code",
+        f"Your Blood-Coord password reset code is {code}. It expires in 10 minutes.",
+    )
     logger.info("[REQUESTER RESET] Code generated for %s", phone)
-    return {"message": "Reset code sent to your phone."}
+    return {"message": f"Reset code sent to your email ({mask_email(requester.email)})."}
 
 
 @router.post("/verify-reset-code")
@@ -249,7 +302,8 @@ def verify_reset_code(req: VerifyCodeRequest, request: Request, db: Session = De
     check_rate_limit(client_ip)
 
     phone = normalize_phone(req.phone_number)
-    if not _verify_code(db, phone, req.code, "reset", role="requester"):
+    _limit_code_attempts(phone)
+    if not _verify_code(db, phone, req.code, "reset", role="requester", consume=False):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid or expired code.",
@@ -270,6 +324,7 @@ def reset_password(req: ResetPasswordRequest, request: Request, db: Session = De
         )
 
     phone = normalize_phone(req.phone_number)
+    _limit_code_attempts(phone)
     if not _verify_code(db, phone, req.code, "reset", role="requester"):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -297,6 +352,7 @@ def reset_password(req: ResetPasswordRequest, request: Request, db: Session = De
 @router.post("/verify-phone")
 def verify_phone(payload: VerifyCodeRequest, db: Session = Depends(get_db)):
     phone = normalize_phone(payload.phone_number)
+    _limit_code_attempts(phone)
     if not _verify_code(db, phone, payload.code, "signup", role="requester"):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -306,7 +362,39 @@ def verify_phone(payload: VerifyCodeRequest, db: Session = Depends(get_db)):
     requester = get_requester_by_phone(db, phone)
     if not requester:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Requester not found.")
+    requester.email_verified = True
+    # phone_verified remains the access gate in dependencies.py;
+    # email OTP is now what satisfies it.
     requester.phone_verified = True
     db.commit()
 
-    return {"message": "Phone verified successfully."}
+    return {"message": "Email verified successfully."}
+
+
+@router.post("/resend-code")
+def resend_code(req: ForgotPasswordRequest, request: Request, db: Session = Depends(get_db)):
+    """Send a fresh signup code to an unverified account.
+
+    The response is identical whether or not the account exists or is already
+    verified, so it cannot be used to enumerate accounts.
+    """
+    client_ip = request.client.host if request.client else "unknown"
+    check_rate_limit(client_ip)
+    phone = normalize_phone(req.phone_number)
+    check_rate_limit(f"resend:requester:{phone}")
+
+    requester = None
+    for candidate in phone_variants(req.phone_number):
+        requester = get_requester_by_phone(db, candidate)
+        if requester:
+            break
+    if requester is not None and not requester.phone_verified and requester.email:
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        _store_code(db, phone, code, "signup", role="requester")
+        _email_code(
+            requester.email,
+            "Your Blood-Coord verification code",
+            f"Your Blood-Coord verification code is {code}. It expires in 10 minutes.",
+        )
+        logger.info("[REQUESTER RESEND] Verification code generated for %s", phone)
+    return {"message": "If this account is awaiting verification, a new code has been sent to its email."}
