@@ -14,6 +14,17 @@ export default function VerifyPhonePage() {
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [notice, setNotice] = useState("");
+
+  const handleResend = async () => {
+    setError("");
+    setNotice("");
+    try {
+      setNotice(await authApi.resendEmailCode(role, phone));
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Could not resend the code.");
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -21,27 +32,17 @@ export default function VerifyPhonePage() {
     setLoading(true);
 
     try {
-      // Verify the emailed code
-      const verifyPath =
-        role === "donor"
-          ? "/api/v1/auth/verify-phone"
-          : "/api/v1/requester-auth/verify-phone";
-
-      const res = await fetch(verifyPath, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone_number: phone, code }),
-        credentials: "include",
-      });
-
-      if (!res.ok) {
-        const data = (await res.json()) as { detail?: string };
-        throw new Error(data?.detail || "Verification failed");
-      }
+      // Verify the emailed code (uses the shared CSRF-aware fetch helper)
+      await authApi.verifyEmailCode(role, phone, code);
 
       // Auto-login using stored password
       const password = sessionStorage.getItem("bc_signup_password") || "";
       sessionStorage.removeItem("bc_signup_password");
+      if (!password) {
+        // Email is verified but the password isn't available (e.g. page reload).
+        navigate(`/login?role=${role}&created=1`);
+        return;
+      }
 
       if (role === "donor") {
         await authApi.loginDonor(phone, password);
@@ -72,6 +73,12 @@ export default function VerifyPhonePage() {
           </div>
         )}
 
+        {notice && (
+          <div className="bg-emerald-50 text-emerald-700 p-3 rounded-lg mb-4 text-sm">
+            {notice}
+          </div>
+        )}
+
         <form onSubmit={handleSubmit}>
           <input
             type="text"
@@ -88,6 +95,13 @@ export default function VerifyPhonePage() {
             className="w-full bg-blood-600 text-white rounded-xl py-3 font-semibold hover:bg-blood-700 transition disabled:opacity-50"
           >
             {loading ? "Verifying..." : "Verify & Continue"}
+          </button>
+          <button
+            type="button"
+            onClick={handleResend}
+            className="w-full mt-3 text-sm font-semibold text-blood-600 hover:underline"
+          >
+            Resend code
           </button>
         </form>
       </div>

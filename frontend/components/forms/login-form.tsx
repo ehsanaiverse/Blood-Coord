@@ -1,6 +1,6 @@
 import { Suspense, useState } from "react";
 import { useNavigate, useSearchParams, Link } from "react-router-dom";
-import { authApi } from "@/lib/auth-client";
+import { authApi, EmailNotVerifiedError } from "@/lib/auth-client";
 import { useAuth } from "@/components/auth/auth-context";
 import { Button, Field, PasswordInput, TextInput } from "@/components/ui/form";
 import { PhoneInput, toFullPhone } from "@/components/ui/phone-input";
@@ -38,6 +38,10 @@ function LoginFormInner() {
       login(role);
       navigate(role === "donor" ? "/dashboard/donor" : "/dashboard/requester");
     } catch (err) {
+      if (err instanceof EmailNotVerifiedError) {
+        navigate(`/verify-phone?role=${role}&phone=${encodeURIComponent(phone)}`);
+        return;
+      }
       setError(err instanceof Error ? err.message : "Incorrect phone number or password.");
     } finally {
       setLoading(false);
