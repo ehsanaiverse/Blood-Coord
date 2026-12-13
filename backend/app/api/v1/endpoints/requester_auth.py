@@ -75,7 +75,11 @@ def _verify_code(db: Session, phone: str, code: str, purpose: str, role: str = "
     )
     if not entry:
         return False
-    if datetime.now(timezone.utc) > entry.expires_at.astimezone(timezone.utc):
+    expires_at = entry.expires_at
+    if expires_at.tzinfo is None:
+        # SQLite returns naive datetimes; stored values are UTC.
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if datetime.now(timezone.utc) > expires_at:
         db.delete(entry)
         db.commit()
         return False

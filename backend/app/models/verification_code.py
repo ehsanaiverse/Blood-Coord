@@ -19,6 +19,6 @@ class VerificationCode(Base):
     code = Column(String, nullable=False)
     purpose = Column(String, nullable=False)  # "signup" | "reset"
     role = Column(String, nullable=False, default="donor")  # "donor" | "requester"
-    expires_at = Column(DateTime, nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
     used = Column(Boolean, default=False, nullable=False)
-    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
