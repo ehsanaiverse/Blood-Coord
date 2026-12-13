@@ -18,12 +18,12 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
-from app.crud.donor import create_donor, get_donor_by_phone
+from app.crud.donor import create_donor, get_donor_by_email, get_donor_by_phone
 from app.models.verification_code import VerificationCode
 from app.rate_limit import check_rate_limit, reset_rate_limit
 from app.schemas.donor import DonorOut, DonorSignup, SignupResponse
 from app.schemas.token import Token
-from app.services.sms import send_sms
+from app.services.email import mask_email, send_email
 
 logger = logging.getLogger(__name__)
 
@@ -131,17 +131,26 @@ def signup_donor(request: Request, donor_in: DonorSignup, db: Session = Depends(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="A donor with this phone number already exists.",
         )
+    if get_donor_by_email(db, donor_in.email):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A donor with this email already exists.",
+        )
     donor = create_donor(db, donor_in)
 
     phone = normalize_phone(donor_in.phone_number)
     code = f"{secrets.randbelow(1_000_000):06d}"
     _store_code(db, phone, code, "signup", role="donor")
-    send_sms(phone, f"Your Blood-Coord verification code is {code}. It expires in 10 minutes.")
+    send_email(
+        donor.email,
+        "Your Blood-Coord verification code",
+        f"Your Blood-Coord verification code is {code}. It expires in 10 minutes.",
+    )
     logger.info("[DONOR SIGNUP] Verification code generated for %s", phone)
 
     return {
         "donor": donor,
-        "message": "Signup successful. Please verify your phone.",
+        "message": "Signup successful. A verification code was sent to your email ({mask}).".format(mask=mask_email(donor.email)),
     }
 
 
@@ -238,11 +247,20 @@ def forgot_password(req: ForgotPasswordRequest, request: Request, db: Session = 
             detail="No account found with this phone number.",
         )
 
+    if not donor.email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No email is on file for this account. Please contact support.",
+        )
     code = f"{secrets.randbelow(900000) + 100000}"
     _store_code(db, phone, code, "reset", role="donor")
-    send_sms(phone, f"Your Blood-Coord password reset code is {code}. It expires in 10 minutes.")
+    send_email(
+        donor.email,
+        "Your Blood-Coord password reset code",
+        f"Your Blood-Coord password reset code is {code}. It expires in 10 minutes.",
+    )
     logger.info("[DONOR RESET] Code generated for %s", phone)
-    return {"message": "Reset code sent to your phone."}
+    return {"message": f"Reset code sent to your email ({mask_email(donor.email)})."}
 
 
 @router.post("/verify-reset-code")
@@ -308,7 +326,10 @@ def verify_phone(payload: VerifyCodeRequest, db: Session = Depends(get_db)):
     donor = get_donor_by_phone(db, phone)
     if not donor:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Donor not found.")
+    donor.email_verified = True
+    # phone_verified remains the access gate in dependencies.py;
+    # email OTP is now what satisfies it.
     donor.phone_verified = True
     db.commit()
 
-    return {"message": "Phone verified successfully."}
+    return {"message": "Email verified successfully."}

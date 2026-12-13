@@ -18,12 +18,12 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
-from app.crud.requester import create_requester, get_requester_by_phone
+from app.crud.requester import create_requester, get_requester_by_email, get_requester_by_phone
 from app.models.verification_code import VerificationCode
 from app.rate_limit import check_rate_limit, reset_rate_limit
 from app.schemas.requester import RequesterOut, RequesterSignup, RequesterSignupResponse
 from app.schemas.token import Token
-from app.services.sms import send_sms
+from app.services.email import mask_email, send_email
 
 logger = logging.getLogger(__name__)
 
@@ -131,17 +131,26 @@ def signup_requester(request: Request, requester_in: RequesterSignup, db: Sessio
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="A requester with this phone number already exists.",
         )
+    if get_requester_by_email(db, requester_in.email):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A requester with this email already exists.",
+        )
     requester = create_requester(db, requester_in)
 
     phone = normalize_phone(requester_in.phone_number)
     code = f"{secrets.randbelow(1_000_000):06d}"
     _store_code(db, phone, code, "signup", role="requester")
-    send_sms(phone, f"Your Blood-Coord verification code is {code}. It expires in 10 minutes.")
+    send_email(
+        requester.email,
+        "Your Blood-Coord verification code",
+        f"Your Blood-Coord verification code is {code}. It expires in 10 minutes.",
+    )
     logger.info("[REQUESTER SIGNUP] Verification code generated for %s", phone)
 
     return {
         "requester": requester,
-        "message": "Signup successful. Please verify your phone.",
+        "message": "Signup successful. A verification code was sent to your email ({mask}).".format(mask=mask_email(requester.email)),
     }
 
 
@@ -238,11 +247,20 @@ def forgot_password(req: ForgotPasswordRequest, request: Request, db: Session = 
             detail="No account found with this phone number.",
         )
 
+    if not requester.email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No email is on file for this account. Please contact support.",
+        )
     code = f"{secrets.randbelow(900000) + 100000}"
     _store_code(db, phone, code, "reset", role="requester")
-    send_sms(phone, f"Your Blood-Coord password reset code is {code}. It expires in 10 minutes.")
+    send_email(
+        requester.email,
+        "Your Blood-Coord password reset code",
+        f"Your Blood-Coord password reset code is {code}. It expires in 10 minutes.",
+    )
     logger.info("[REQUESTER RESET] Code generated for %s", phone)
-    return {"message": "Reset code sent to your phone."}
+    return {"message": f"Reset code sent to your email ({mask_email(requester.email)})."}
 
 
 @router.post("/verify-reset-code")
@@ -308,7 +326,10 @@ def verify_phone(payload: VerifyCodeRequest, db: Session = Depends(get_db)):
     requester = get_requester_by_phone(db, phone)
     if not requester:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Requester not found.")
+    requester.email_verified = True
+    # phone_verified remains the access gate in dependencies.py;
+    # email OTP is now what satisfies it.
     requester.phone_verified = True
     db.commit()
 
-    return {"message": "Phone verified successfully."}
+    return {"message": "Email verified successfully."}

@@ -63,7 +63,7 @@ def get_current_donor(
     if donor is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Donor not found")
     if not donor.phone_verified:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Phone verification required")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Email verification required")
     return donor
 
 
@@ -87,7 +87,7 @@ def get_current_requester(
     if requester is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Requester not found")
     if not requester.phone_verified:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Phone verification required")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Email verification required")
     return requester
 
 

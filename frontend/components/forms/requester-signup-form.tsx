@@ -21,6 +21,7 @@ export function RequesterSignupForm() {
       name: String(form.get("name") ?? "").trim(),
       // Assemble full number: fixed +92 prefix + national digits (min 10).
       phone_number: toFullPhone(String(form.get("phone_number") ?? "")),
+      email: String(form.get("email") ?? "").trim().toLowerCase(),
       address: String(form.get("address") ?? "").trim(),
       password: String(form.get("password") ?? ""),
     };
@@ -28,7 +29,7 @@ export function RequesterSignupForm() {
     try {
       await authApi.signupRequester(payload);
       sessionStorage.setItem("bc_signup_password", payload.password);
-      navigate(`/verify-phone?role=requester&phone=${encodeURIComponent(payload.phone_number)}`);
+      navigate(`/verify-phone?role=requester&phone=${encodeURIComponent(payload.phone_number)}&email=${encodeURIComponent(payload.email)}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
     } finally {
@@ -61,6 +62,19 @@ export function RequesterSignupForm() {
           pattern="\d{10,}"
           title="Enter 10-digit national number, e.g. 3001234567"
           placeholder="3001234567"
+        />
+      </Field>
+
+
+      <Field label="Email" htmlFor="email" hint="Verification code will be sent to this email.">
+        <TextInput
+          id="email"
+          name="email"
+          type="email"
+          required
+          maxLength={255}
+          placeholder="e.g. ali@example.com"
+          autoComplete="email"
         />
       </Field>
 

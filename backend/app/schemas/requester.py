@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from app.core.phone import PHONE_REGEX, normalize_phone
 
@@ -10,7 +10,13 @@ from app.core.phone import PHONE_REGEX, normalize_phone
 class RequesterSignup(BaseModel):
     name: str = Field(..., min_length=2, max_length=100)
     phone_number: str = Field(..., pattern=PHONE_REGEX)
+    email: EmailStr
     address: str = Field(..., min_length=3, max_length=255)
+
+    @field_validator("email")
+    @classmethod
+    def _normalize_email(cls, v: str) -> str:
+        return v.strip().lower()
     password: str = Field(..., min_length=8, max_length=72)
 
 
@@ -31,7 +37,8 @@ class RequesterOut(BaseModel):
     name: str
     address: str
     phone_verified: bool
-    # phone_number deliberately excluded — never expose it
+    email_verified: bool = False
+    # phone_number and email deliberately excluded — never expose them
 
 
 class RequesterSignupResponse(BaseModel):

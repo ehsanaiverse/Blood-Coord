@@ -10,6 +10,7 @@ export default function VerifyPhonePage() {
 
   const role = (searchParams.get("role") as "donor" | "requester") || "donor";
   const phone = searchParams.get("phone") || "";
+  const email = searchParams.get("email") || "";
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -20,7 +21,7 @@ export default function VerifyPhonePage() {
     setLoading(true);
 
     try {
-      // Verify phone
+      // Verify the emailed code
       const verifyPath =
         role === "donor"
           ? "/api/v1/auth/verify-phone"
@@ -60,9 +61,9 @@ export default function VerifyPhonePage() {
   return (
     <div className="min-h-screen bg-bone-50 flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-white rounded-2xl shadow-ink-100/50 p-8">
-        <h1 className="text-2xl font-bold text-ink-900 mb-2">Verify Phone Number</h1>
+        <h1 className="text-2xl font-bold text-ink-900 mb-2">Verify Your Email</h1>
         <p className="text-ink-500 mb-6">
-          We sent a 6-digit verification code to {phone}. Enter it below.
+          We sent a 6-digit verification code to {email || "your email"}. Enter it below.
         </p>
 
         {error && (

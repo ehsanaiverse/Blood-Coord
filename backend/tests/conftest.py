@@ -15,6 +15,10 @@ from app import rate_limit
 from app.main import app
 
 
+def unique_email() -> str:
+    return f"user-{uuid.uuid4().hex[:12]}@example.com"
+
+
 def unique_phone() -> str:
     return "+92300" + f"{uuid.uuid4().int % 10_000_000:07d}"
 
