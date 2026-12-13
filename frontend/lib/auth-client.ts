@@ -62,12 +62,12 @@ async function fetchWithCsrf(url: string, options: RequestInit = {}): Promise<Re
 }
 
 export const authApi = {
-  async signupDonor(data: DonorSignup): Promise<{ donor: DonorProfile; message: string; verify_code: string }> {
+  async signupDonor(data: DonorSignup): Promise<{ donor: DonorProfile; message: string }> {
     return fetchWithCsrf("/api/v1/auth/signup", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data),
-    }).then(asJson<{ donor: DonorProfile; message: string; verify_code: string }>);
+    }).then(asJson<{ donor: DonorProfile; message: string }>);
   },
 
   async loginDonor(phoneNumber: string, password: string): Promise<void> {
@@ -101,12 +101,12 @@ export const authApi = {
     return fetchAuth<DonorProfile>("/api/v1/donors/me");
   },
 
-  async signupRequester(data: RequesterSignup): Promise<{ requester: RequesterProfile; message: string; verify_code: string }> {
+  async signupRequester(data: RequesterSignup): Promise<{ requester: RequesterProfile; message: string }> {
     return fetchWithCsrf("/api/v1/requester-auth/signup", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data),
-    }).then(asJson<{ requester: RequesterProfile; message: string; verify_code: string }>);
+    }).then(asJson<{ requester: RequesterProfile; message: string }>);
   },
 
   async loginRequester(phoneNumber: string, password: string): Promise<void> {

@@ -23,6 +23,7 @@ from app.models.verification_code import VerificationCode
 from app.rate_limit import check_rate_limit, reset_rate_limit
 from app.schemas.requester import RequesterOut, RequesterSignup, RequesterSignupResponse
 from app.schemas.token import Token
+from app.services.sms import send_sms
 
 logger = logging.getLogger(__name__)
 
@@ -135,12 +136,12 @@ def signup_requester(request: Request, requester_in: RequesterSignup, db: Sessio
     phone = normalize_phone(requester_in.phone_number)
     code = f"{secrets.randbelow(1_000_000):06d}"
     _store_code(db, phone, code, "signup", role="requester")
+    send_sms(phone, f"Your Blood-Coord verification code is {code}. It expires in 10 minutes.")
     logger.info("[REQUESTER SIGNUP] Verification code generated for %s", phone)
 
     return {
         "requester": requester,
         "message": "Signup successful. Please verify your phone.",
-        "verify_code": code,  # TODO: Remove in production — send via SMS only
     }
 
 
@@ -239,6 +240,7 @@ def forgot_password(req: ForgotPasswordRequest, request: Request, db: Session = 
 
     code = f"{secrets.randbelow(900000) + 100000}"
     _store_code(db, phone, code, "reset", role="requester")
+    send_sms(phone, f"Your Blood-Coord password reset code is {code}. It expires in 10 minutes.")
     logger.info("[REQUESTER RESET] Code generated for %s", phone)
     return {"message": "Reset code sent to your phone."}
 

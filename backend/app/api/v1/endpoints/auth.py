@@ -23,6 +23,7 @@ from app.models.verification_code import VerificationCode
 from app.rate_limit import check_rate_limit, reset_rate_limit
 from app.schemas.donor import DonorOut, DonorSignup, SignupResponse
 from app.schemas.token import Token
+from app.services.sms import send_sms
 
 logger = logging.getLogger(__name__)
 
@@ -135,12 +136,12 @@ def signup_donor(request: Request, donor_in: DonorSignup, db: Session = Depends(
     phone = normalize_phone(donor_in.phone_number)
     code = f"{secrets.randbelow(1_000_000):06d}"
     _store_code(db, phone, code, "signup", role="donor")
+    send_sms(phone, f"Your Blood-Coord verification code is {code}. It expires in 10 minutes.")
     logger.info("[DONOR SIGNUP] Verification code generated for %s", phone)
 
     return {
         "donor": donor,
         "message": "Signup successful. Please verify your phone.",
-        "verify_code": code,  # TODO: Remove in production — send via SMS only
     }
 
 
@@ -239,6 +240,7 @@ def forgot_password(req: ForgotPasswordRequest, request: Request, db: Session = 
 
     code = f"{secrets.randbelow(900000) + 100000}"
     _store_code(db, phone, code, "reset", role="donor")
+    send_sms(phone, f"Your Blood-Coord password reset code is {code}. It expires in 10 minutes.")
     logger.info("[DONOR RESET] Code generated for %s", phone)
     return {"message": "Reset code sent to your phone."}
 

@@ -10,8 +10,7 @@ export default function VerifyPhonePage() {
 
   const role = (searchParams.get("role") as "donor" | "requester") || "donor";
   const phone = searchParams.get("phone") || "";
-  const initialCode = searchParams.get("code") || "";
-  const [code, setCode] = useState(initialCode);
+  const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -63,15 +62,8 @@ export default function VerifyPhonePage() {
       <div className="w-full max-w-md bg-white rounded-2xl shadow-ink-100/50 p-8">
         <h1 className="text-2xl font-bold text-ink-900 mb-2">Verify Phone Number</h1>
         <p className="text-ink-500 mb-6">
-          Enter the 6-digit verification code for {phone}
+          We sent a 6-digit verification code to {phone}. Enter it below.
         </p>
-
-        {initialCode && (
-          <div className="bg-bone-100 border border-blood-200 rounded-xl p-4 mb-6 text-center">
-            <p className="text-sm text-ink-500 mb-1">Your verification code:</p>
-            <p className="text-3xl font-mono font-bold tracking-[0.3em] text-blood-600">{initialCode}</p>
-          </div>
-        )}
 
         {error && (
           <div className="bg-red-50 text-red-700 p-3 rounded-lg mb-4 text-sm">

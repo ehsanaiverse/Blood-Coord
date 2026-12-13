@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
+from app.api.v1.endpoints import auth as donor_auth
 from app.core.database import SessionLocal
 from app.models.verification_code import VerificationCode
 from tests.conftest import post_form, post_json, unique_phone
@@ -28,6 +29,26 @@ def requester_payload(phone: str) -> dict:
     }
 
 
+def latest_code(phone: str, purpose: str = "signup", role: str = "donor") -> str:
+    """Read the stored verification code from the DB (never from the API)."""
+    db = SessionLocal()
+    try:
+        entry = (
+            db.query(VerificationCode)
+            .filter(
+                VerificationCode.phone_number == phone,
+                VerificationCode.purpose == purpose,
+                VerificationCode.role == role,
+            )
+            .order_by(VerificationCode.created_at.desc())
+            .first()
+        )
+        assert entry is not None
+        return entry.code
+    finally:
+        db.close()
+
+
 def test_health(client):
     response = client.get("/health")
     assert response.status_code == 200
@@ -38,7 +59,7 @@ def test_donor_signup_verify_login(client):
     phone = unique_phone()
     signup = post_json(client, "/api/v1/auth/signup", donor_payload(phone))
     assert signup.status_code == 201, signup.text
-    code = signup.json()["verify_code"]
+    code = latest_code(phone)
 
     verify = post_json(
         client, "/api/v1/auth/verify-phone", {"phone_number": phone, "code": code}
@@ -58,7 +79,7 @@ def test_requester_signup_verify_login(client):
         client, "/api/v1/requester-auth/signup", requester_payload(phone)
     )
     assert signup.status_code == 201, signup.text
-    code = signup.json()["verify_code"]
+    code = latest_code(phone, role="requester")
 
     verify = post_json(
         client,
@@ -80,7 +101,7 @@ def test_wrong_verification_code_rejected(client):
     phone = unique_phone()
     signup = post_json(client, "/api/v1/auth/signup", donor_payload(phone))
     assert signup.status_code == 201, signup.text
-    code = signup.json()["verify_code"]
+    code = latest_code(phone)
     wrong = ("0" if code[0] != "0" else "1") + code[1:]
 
     verify = post_json(
@@ -93,7 +114,7 @@ def test_expired_verification_code_rejected(client):
     phone = unique_phone()
     signup = post_json(client, "/api/v1/auth/signup", donor_payload(phone))
     assert signup.status_code == 201, signup.text
-    code = signup.json()["verify_code"]
+    code = latest_code(phone)
 
     db = SessionLocal()
     try:
@@ -113,3 +134,39 @@ def test_expired_verification_code_rejected(client):
         client, "/api/v1/auth/verify-phone", {"phone_number": phone, "code": code}
     )
     assert verify.status_code == 400
+
+
+def test_signup_sends_code_by_sms_not_in_response(client, monkeypatch):
+    sent = []
+    monkeypatch.setattr(
+        donor_auth, "send_sms", lambda phone, message: sent.append((phone, message)) or True
+    )
+    phone = unique_phone()
+    signup = post_json(client, "/api/v1/auth/signup", donor_payload(phone))
+    assert signup.status_code == 201, signup.text
+    assert "verify_code" not in signup.json()
+    code = latest_code(phone)
+    assert code not in signup.text
+    assert len(sent) == 1
+    assert sent[0][0] == phone
+    assert code in sent[0][1]
+
+
+def test_forgot_password_sends_code_by_sms_not_in_response(client, monkeypatch):
+    phone = unique_phone()
+    signup = post_json(client, "/api/v1/auth/signup", donor_payload(phone))
+    assert signup.status_code == 201, signup.text
+
+    sent = []
+    monkeypatch.setattr(
+        donor_auth, "send_sms", lambda phone, message: sent.append((phone, message)) or True
+    )
+    response = post_json(
+        client, "/api/v1/auth/forgot-password", {"phone_number": phone}
+    )
+    assert response.status_code == 200, response.text
+    code = latest_code(phone, purpose="reset")
+    assert code not in response.text
+    assert len(sent) == 1
+    assert sent[0][0] == phone
+    assert code in sent[0][1]

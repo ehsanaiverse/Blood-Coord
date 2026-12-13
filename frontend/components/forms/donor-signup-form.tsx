@@ -35,9 +35,9 @@ export function DonorSignupForm() {
     };
 
     try {
-      const result = await authApi.signupDonor(payload);
+      await authApi.signupDonor(payload);
       sessionStorage.setItem("bc_signup_password", payload.password);
-      navigate(`/verify-phone?role=donor&phone=${encodeURIComponent(payload.phone_number)}&code=${result.verify_code}`);
+      navigate(`/verify-phone?role=donor&phone=${encodeURIComponent(payload.phone_number)}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
     } finally {

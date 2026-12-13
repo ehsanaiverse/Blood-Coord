@@ -57,4 +57,3 @@ class DonorOut(BaseModel):
 class SignupResponse(BaseModel):
     donor: DonorOut
     message: str
-    verify_code: str

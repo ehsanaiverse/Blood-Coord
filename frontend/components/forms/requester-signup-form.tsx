@@ -26,9 +26,9 @@ export function RequesterSignupForm() {
     };
 
     try {
-      const result = await authApi.signupRequester(payload);
+      await authApi.signupRequester(payload);
       sessionStorage.setItem("bc_signup_password", payload.password);
-      navigate(`/verify-phone?role=requester&phone=${encodeURIComponent(payload.phone_number)}&code=${result.verify_code}`);
+      navigate(`/verify-phone?role=requester&phone=${encodeURIComponent(payload.phone_number)}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
     } finally {

@@ -37,4 +37,3 @@ class RequesterOut(BaseModel):
 class RequesterSignupResponse(BaseModel):
     requester: RequesterOut
     message: str
-    verify_code: str

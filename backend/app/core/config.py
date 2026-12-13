@@ -21,6 +21,12 @@ class Settings(BaseSettings):
     ]
     COOKIE_SECURE: bool = False  # Set True in production (HTTPS)
     COOKIE_DOMAIN: str | None = None
+    # SMS delivery for verification codes: "console" logs the message
+    # (development only), "twilio" sends a real SMS.
+    SMS_PROVIDER: str = "console"
+    TWILIO_ACCOUNT_SID: str = ""
+    TWILIO_AUTH_TOKEN: str = ""
+    TWILIO_FROM_NUMBER: str = ""
 
     model_config = SettingsConfigDict(
         env_file=(BASE_DIR / ".env", ".env"),
@@ -37,6 +43,13 @@ class Settings(BaseSettings):
             errors.append("SECRET_KEY is required")
         if not self.REFRESH_SECRET_KEY:
             errors.append("REFRESH_SECRET_KEY is required — use a different value than SECRET_KEY")
+        if self.SMS_PROVIDER.lower() == "twilio" and not (
+            self.TWILIO_ACCOUNT_SID and self.TWILIO_AUTH_TOKEN and self.TWILIO_FROM_NUMBER
+        ):
+            errors.append(
+                "TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_FROM_NUMBER "
+                "are required when SMS_PROVIDER=twilio"
+            )
         if errors:
             raise ValueError("; ".join(errors))
         return self

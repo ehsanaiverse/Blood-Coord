@@ -36,6 +36,12 @@ uvicorn app.main:app --reload
 The API runs at http://127.0.0.1:8000, with interactive docs at
 http://127.0.0.1:8000/docs and a health check at `/health`.
 
+Verification codes are delivered by SMS and are never returned by the API.
+By default `SMS_PROVIDER=console`, which only writes the code to the backend
+log for local development. Set `SMS_PROVIDER=twilio` together with
+`TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_FROM_NUMBER` in
+`backend/.env` to send real SMS messages.
+
 Run the backend tests with:
 
 ```bash
