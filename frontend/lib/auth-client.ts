@@ -70,7 +70,9 @@ export async function ensureCsrfToken(): Promise<string> {
   let token = getCsrfToken();
   if (!token) {
     try {
-      await window.fetch("/health", { cache: "no-store", credentials: "include" });
+      // /api/* is proxied to the backend in dev (Vite) and prod (Render
+      // rewrite); a bare /health would hit the static site and set no cookie.
+      await window.fetch("/api/v1/health", { cache: "no-store", credentials: "include" });
     } catch {
       // backend unreachable — the real request below will surface the error
     }

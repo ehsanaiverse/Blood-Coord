@@ -4,7 +4,7 @@ export function HealthPoller({ intervalMs = 5 * 60 * 1000 }: { intervalMs?: numb
   useEffect(() => {
     const ping = async () => {
       try {
-        await fetch("/health", { cache: "no-store" });
+        await fetch("/api/v1/health", { cache: "no-store" });
       } catch {
         // backend unreachable — the next tick will retry
       }
