@@ -15,7 +15,6 @@ __pycache__/
 coverage/
 .DS_Store
 
-tests/
 
 # Frontend
 node_modules/
