@@ -8,7 +8,6 @@ import {
 import { useAuth } from "@/components/auth/auth-context";
 import { AuthGate } from "@/components/auth/auth-gate";
 import { api } from "@/lib/api";
-import { getToken } from "@/lib/auth-client";
 
 interface Message {
   sender_role: string;
@@ -36,8 +35,8 @@ export default function ChatPage() {
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    const token = getToken(role ?? "donor");
-    if (!token || !chatId) {
+    // Auth is a httpOnly cookie (not readable from JS); AuthGate guards the route.
+    if (!chatId) {
       navigate("/login");
       return;
     }
@@ -49,7 +48,7 @@ export default function ChatPage() {
         try {
           const data = await api.get<Message[]>(
             `/chat/threads/${chatId}/messages`,
-            token,
+            undefined,
             controller.signal
           );
           setMessages(data);
@@ -63,14 +62,14 @@ export default function ChatPage() {
         const thread = await api.post<Thread>(
           "/chat/threads",
           { request_public_id: chatId },
-          token,
+            undefined,
           controller.signal
         );
         setThreadId(thread.public_id);
 
         const data = await api.get<Message[]>(
           `/chat/threads/${thread.public_id}/messages`,
-          token,
+            undefined,
           controller.signal
         );
         setMessages(data);
@@ -92,15 +91,12 @@ export default function ChatPage() {
     e.preventDefault();
     if (!newMessage.trim() || sending || !threadId) return;
 
-    const token = getToken(role ?? "donor");
-    if (!token) return;
-
     setSending(true);
     try {
       const msg = await api.post<Message>(
         `/chat/threads/${threadId}/messages`,
         { content: newMessage.trim() },
-        token
+        undefined
       );
       if (msg) {
         setMessages((prev) => [...prev, msg]);

@@ -192,7 +192,7 @@ function RequestRow({
     setSending(true);
     setError(null);
     try {
-      await requestsApi.sendRequest(request.public_id, request.requester_public_id);
+      await requestsApi.offerToDonate(request.public_id);
       navigate("/dashboard/donor/requests");
     } catch {
       setError("Failed to send request. Please try again.");

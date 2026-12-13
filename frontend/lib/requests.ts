@@ -46,6 +46,12 @@ export const requestsApi = {
     return api.post<DonorRequest>(`/donor-requests?${params.toString()}`, {}, undefined, signal);
   },
 
+  /** Donor volunteers for a matching blood request (creates an accepted connection). */
+  async offerToDonate(bloodRequestPublicId: string, signal?: AbortSignal): Promise<DonorRequest> {
+    const params = new URLSearchParams({ blood_request_public_id: bloodRequestPublicId });
+    return api.post<DonorRequest>(`/donor-requests/offer?${params.toString()}`, {}, undefined, signal);
+  },
+
   async listIncoming(signal?: AbortSignal): Promise<DonorRequest[]> {
     return api.get<DonorRequest[]>("/donor-requests/incoming", undefined, signal);
   },
