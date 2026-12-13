@@ -67,3 +67,11 @@ def test_smtp_requires_credentials_in_settings():
 
 def test_mask_email():
     assert email_service.mask_email("ehsan@gmail.com") == "e***@gmail.com"
+
+
+def test_test_suite_never_uses_real_email_or_sms_provider():
+    """Guard: backend/.env may configure SMTP; tests must never send real mail."""
+    from app.core.config import settings
+
+    assert settings.EMAIL_PROVIDER == "console"
+    assert settings.SMS_PROVIDER == "console"

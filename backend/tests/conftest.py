@@ -7,6 +7,9 @@ _db_path = os.path.join(tempfile.mkdtemp(prefix="blood-coord-tests-"), "test.db"
 os.environ["DATABASE_URL"] = f"sqlite:///{_db_path}"
 os.environ["SECRET_KEY"] = "test-secret-key-for-pytest-only-0123456789"
 os.environ["REFRESH_SECRET_KEY"] = "test-refresh-key-for-pytest-only-9876543210"
+# Never send real email/SMS from tests, even if backend/.env enables SMTP.
+os.environ["EMAIL_PROVIDER"] = "console"
+os.environ["SMS_PROVIDER"] = "console"
 
 import pytest
 from fastapi.testclient import TestClient
