@@ -1,18 +1,25 @@
 # donor CRUD/profile
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-
-from app.dependencies import get_current_donor
-from app.models.donor import Donor
-from app.models.notification import Notification
-from app.schemas.donor import DonorOut
-from app.schemas.notification import NotificationOut
-
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+
 from app.core.database import get_db
-from app.services.matching import find_matching_requests_for_donor
+from app.crud.donor import get_last_donation_date
+from app.crud.blood_request import get_blood_request_by_public_id
+from app.crud.chat import get_or_create_thread
+from app.dependencies import get_current_donor
+from app.models.donation_record import DonationRecord
+from app.models.donor import Donor
+from app.models.donor_request import DonorRequest
+from app.models.notification import Notification
 from app.schemas.blood_request import BloodRequestOut  # reuse existing schema
+from app.schemas.donor import DonationHistoryItem, DonorMeOut, DonorOut
+from app.schemas.notification import NotificationOut
+from app.services.matching import find_matching_requests_for_donor
 
 router = APIRouter(prefix="/donors", tags=["donors"])
 
@@ -27,12 +34,22 @@ class DonorUpdate(BaseModel):
     available_to_donate: bool | None = None
 
 
-@router.get("/me", response_model=DonorOut)
-def read_my_profile(current_donor: Donor = Depends(get_current_donor)):
-    return current_donor
+def _donor_me_out(db: Session, donor: Donor) -> DonorMeOut:
+    """Profile response with last_donation_date derived from donation history."""
+    out = DonorMeOut.model_validate(donor)
+    out.last_donation_date = get_last_donation_date(db, donor.id)
+    return out
 
 
-@router.patch("/me", response_model=DonorOut)
+@router.get("/me", response_model=DonorMeOut)
+def read_my_profile(
+    current_donor: Donor = Depends(get_current_donor),
+    db: Session = Depends(get_db),
+):
+    return _donor_me_out(db, current_donor)
+
+
+@router.patch("/me", response_model=DonorMeOut)
 def update_my_profile(
     payload: DonorUpdate,
     current_donor: Donor = Depends(get_current_donor),
@@ -43,7 +60,33 @@ def update_my_profile(
         setattr(current_donor, key, value)
     db.commit()
     db.refresh(current_donor)
-    return current_donor
+    return _donor_me_out(db, current_donor)
+
+
+@router.get("/me/donation-history", response_model=list[DonationHistoryItem])
+def get_my_donation_history(
+    current_donor: Donor = Depends(get_current_donor),
+    db: Session = Depends(get_db),
+):
+    """Completed donations recorded when a requester confirms this donor gave blood."""
+    records = (
+        db.query(DonationRecord)
+        .filter(DonationRecord.donor_id == current_donor.id)
+        .order_by(DonationRecord.completed_at.desc())
+        .all()
+    )
+    return [
+        DonationHistoryItem(
+            id=str(record.public_id),
+            date=record.completed_at,
+            hospital=record.hospital,
+            units=record.units,
+            blood_type=record.blood_type,
+            recipient=record.recipient_name or "Deleted account",
+            status="Completed",
+        )
+        for record in records
+    ]
 
 
 @router.get("/me/notifications", response_model=list[NotificationOut])
@@ -103,6 +146,10 @@ def mark_all_read(
     return {"ok": True}
 
 
+class MatchResponsePayload(BaseModel):
+    action: Literal["ACCEPT", "REJECT"]
+
+
 @router.get("/me/matching-requests", response_model=list[BloodRequestOut])
 def get_my_matching_requests(
     limit: int = Query(50, ge=1, le=100),
@@ -112,3 +159,54 @@ def get_my_matching_requests(
 ):
     all_requests = find_matching_requests_for_donor(db, current_donor)
     return all_requests[offset:offset + limit]
+
+
+@router.post("/me/matching-requests/{blood_request_public_id}/respond")
+def respond_to_matching_request(
+    blood_request_public_id: str,
+    payload: MatchResponsePayload,
+    current_donor: Donor = Depends(get_current_donor),
+    db: Session = Depends(get_db),
+):
+    """Accept or decline an open blood request directly from the donor response desk."""
+    matching_ids = {r.id for r in find_matching_requests_for_donor(db, current_donor)}
+    blood_request = get_blood_request_by_public_id(db, blood_request_public_id)
+    if not blood_request or blood_request.id not in matching_ids:
+        raise HTTPException(status_code=404, detail="Matching request not found")
+
+    new_status = "ACCEPTED" if payload.action == "ACCEPT" else "REJECTED"
+    donor_request = DonorRequest(
+        blood_request_id=blood_request.id,
+        requester_id=blood_request.requester_id,
+        donor_id=current_donor.id,
+        status=new_status,
+    )
+    db.add(donor_request)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=400, detail="Request already processed")
+    db.refresh(donor_request)
+
+    if new_status == "ACCEPTED":
+        get_or_create_thread(
+            db,
+            donor_id=current_donor.id,
+            requester_id=blood_request.requester_id,
+            blood_request_id=blood_request.id,
+        )
+        notif = Notification(
+            requester_id=blood_request.requester_id,
+            title="Donor accepted your request",
+            message=(
+                f"{current_donor.name} ({current_donor.blood_group}) accepted your "
+                f"blood request at {blood_request.hospital}"
+            ),
+            type="donation",
+            blood_request_id=blood_request.id,
+        )
+        db.add(notif)
+        db.commit()
+
+    return {"status": new_status, "blood_request_public_id": str(blood_request.public_id)}

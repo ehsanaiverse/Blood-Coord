@@ -39,7 +39,7 @@ export function CTA() {
             </h2>
             <p className="mx-auto mt-5 max-w-xl text-pretty text-lg leading-relaxed text-ink-300">
               Register once. When a compatible request comes in near you, you'll
-              be in the loop — not on a cold-call list.
+              be in the loop not on a cold-call list.
             </p>
             <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
               <Link

@@ -9,9 +9,6 @@ from app.crud.requester import get_requester_by_public_id
 from app.models.donor import Donor
 from app.models.requester import Requester
 
-from app.crud.donor import get_donor_by_phone
-from app.crud.requester import get_requester_by_phone
-
 from typing import Union
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", scheme_name="DonorAuth", auto_error=False)
@@ -62,7 +59,7 @@ def get_current_donor(
     donor = get_donor_by_public_id(db, payload.get("sub"))
     if donor is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Donor not found")
-    if not donor.phone_verified:
+    if not donor.email_verified:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Email verification required")
     return donor
 
@@ -86,7 +83,7 @@ def get_current_requester(
     requester = get_requester_by_public_id(db, payload.get("sub"))
     if requester is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Requester not found")
-    if not requester.phone_verified:
+    if not requester.email_verified:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Email verification required")
     return requester
 
@@ -119,11 +116,11 @@ def get_current_donor_or_requester(
     role = payload.get("role")
     if role == "donor":
         donor = get_donor_by_public_id(db, payload.get("sub"))
-        if donor:
+        if donor and donor.email_verified:
             return "donor", donor
     elif role == "requester":
         requester = get_requester_by_public_id(db, payload.get("sub"))
-        if requester:
+        if requester and requester.email_verified:
             return "requester", requester
 
     raise HTTPException(

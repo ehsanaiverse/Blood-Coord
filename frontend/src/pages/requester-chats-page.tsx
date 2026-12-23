@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/components/auth/auth-context";
 import { AuthGate } from "@/components/auth/auth-gate";
+import { useChatWebSocket } from "@/components/chat/ws-context";
 import { RequesterNavbar } from "@/components/ui/requester-navbar";
 import { api } from "@/lib/api";
 import { ChatCircleDots, Drop } from "@phosphor-icons/react";
@@ -17,26 +18,60 @@ interface ChatThread {
 
 export default function RequesterChatsPage() {
   const { user } = useAuth();
+  const { subscribe } = useChatWebSocket();
   const navigate = useNavigate();
   const requester = user && "address" in user && !("blood_group" in user) ? user : null;
   const [threads, setThreads] = useState<ChatThread[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (!requester) return;
     const controller = new AbortController();
-    (async () => {
+
+    async function loadThreads(signal?: AbortSignal) {
       try {
-        const data = await api.get<ChatThread[]>("/chat/threads", undefined, controller.signal);
+        const data = await api.get<ChatThread[]>("/chat/threads", signal);
         setThreads(Array.isArray(data) ? data : []);
       } catch {
-        setThreads([]);
+        if (!signal?.aborted) setThreads([]);
       } finally {
         setLoading(false);
       }
-    })();
+    }
 
-    return () => controller.abort();
-  }, [navigate]);
+    loadThreads(controller.signal);
+    const unsubscribe = subscribe((frame) => {
+      if (frame.type === "threads_deleted" && frame.thread_public_ids) {
+        const removed = new Set(frame.thread_public_ids);
+        setThreads((prev) => prev.filter((t) => !removed.has(t.public_id)));
+        return;
+      }
+      if (frame.type === "message" && frame.message && frame.thread_public_id) {
+        const incoming = frame.message;
+        const targetId = frame.thread_public_id;
+        setThreads((prev) =>
+          prev.map((t) =>
+            t.public_id === targetId
+              ? {
+                  ...t,
+                  last_message: incoming.content,
+                  last_message_time: incoming.created_at,
+                  unread_count:
+                    incoming.sender_role === "donor"
+                      ? t.unread_count + 1
+                      : t.unread_count,
+                }
+              : t
+          )
+        );
+      }
+    });
+
+    return () => {
+      controller.abort();
+      unsubscribe();
+    };
+  }, [requester, subscribe]);
 
   return (
     <AuthGate>

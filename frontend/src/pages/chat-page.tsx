@@ -7,6 +7,7 @@ import {
 } from "@phosphor-icons/react";
 import { useAuth } from "@/components/auth/auth-context";
 import { AuthGate } from "@/components/auth/auth-gate";
+import { useChatWebSocket } from "@/components/chat/ws-context";
 import { api } from "@/lib/api";
 
 interface Message {
@@ -23,6 +24,13 @@ export default function ChatPage() {
   const params = useParams();
   const navigate = useNavigate();
   const { role } = useAuth();
+  const {
+    connected: wsConnected,
+    sendChatMessage,
+    subscribe,
+    setActiveThreadId,
+    refreshUnreadMessages,
+  } = useChatWebSocket();
   const chatId = params.chatId as string | undefined;
 
   const [messages, setMessages] = useState<Message[]>([]);
@@ -35,11 +43,11 @@ export default function ChatPage() {
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    // Auth is a httpOnly cookie (not readable from JS); AuthGate guards the route.
     if (!chatId) {
       navigate("/login");
       return;
     }
+    if (!role) return;
 
     const controller = new AbortController();
 
@@ -48,11 +56,11 @@ export default function ChatPage() {
         try {
           const data = await api.get<Message[]>(
             `/chat/threads/${chatId}/messages`,
-            undefined,
             controller.signal
           );
           setMessages(data);
           setThreadId(chatId);
+          refreshUnreadMessages();
           setLoading(false);
           return;
         } catch {
@@ -62,18 +70,17 @@ export default function ChatPage() {
         const thread = await api.post<Thread>(
           "/chat/threads",
           { request_public_id: chatId },
-            undefined,
           controller.signal
         );
         setThreadId(thread.public_id);
 
         const data = await api.get<Message[]>(
           `/chat/threads/${thread.public_id}/messages`,
-            undefined,
           controller.signal
         );
         setMessages(data);
-      } catch (err) {
+        refreshUnreadMessages();
+      } catch {
         if (!controller.signal.aborted) {
           setError("Could not open this chat. Please go back and try again.");
         }
@@ -84,7 +91,50 @@ export default function ChatPage() {
     })();
 
     return () => controller.abort();
-  }, [chatId, role, navigate]);
+  }, [chatId, role, navigate, refreshUnreadMessages]);
+
+  useEffect(() => {
+    if (!threadId) return;
+    setActiveThreadId(threadId);
+
+    const unsubscribe = subscribe((frame) => {
+      if (
+        frame.type === "threads_deleted" &&
+        frame.thread_public_ids?.includes(threadId)
+      ) {
+        navigate(
+          role === "donor"
+            ? "/dashboard/donor/chats"
+            : "/dashboard/requester/chats"
+        );
+        return;
+      }
+      if (frame.thread_public_id && frame.thread_public_id !== threadId) {
+        return;
+      }
+      if (frame.type === "message" && frame.message) {
+        const incoming = frame.message;
+        setMessages((prev) => {
+          const duplicate = prev.some(
+            (m) =>
+              m.created_at === incoming.created_at &&
+              m.sender_role === incoming.sender_role &&
+              m.content === incoming.content
+          );
+          return duplicate ? prev : [...prev, incoming];
+        });
+        setSending(false);
+      } else if (frame.type === "error" && frame.detail) {
+        setError(frame.detail);
+        setSending(false);
+      }
+    });
+
+    return () => {
+      setActiveThreadId(null);
+      unsubscribe();
+    };
+  }, [threadId, setActiveThreadId, subscribe, navigate, role]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -92,22 +142,36 @@ export default function ChatPage() {
 
   async function handleSend(e: React.FormEvent) {
     e.preventDefault();
-    if (!newMessage.trim() || sending) return;
+    const trimmed = newMessage.trim();
+    if (!trimmed || sending || !role) return;
     if (!threadId) {
       setError("This chat is not ready yet. Please go back and open it again.");
       return;
     }
     setError(null);
 
+    if (sendChatMessage(threadId, trimmed)) {
+      setNewMessage("");
+      inputRef.current?.focus();
+      return;
+    }
+
     setSending(true);
     try {
       const msg = await api.post<Message>(
         `/chat/threads/${threadId}/messages`,
-        { content: newMessage.trim() },
-        undefined
+        { content: trimmed }
       );
       if (msg) {
-        setMessages((prev) => [...prev, msg]);
+        setMessages((prev) => {
+          const duplicate = prev.some(
+            (m) =>
+              m.created_at === msg.created_at &&
+              m.sender_role === msg.sender_role &&
+              m.content === msg.content
+          );
+          return duplicate ? prev : [...prev, msg];
+        });
         setNewMessage("");
         inputRef.current?.focus();
       }
@@ -160,8 +224,15 @@ export default function ChatPage() {
                 <h1 className="text-base font-semibold text-bone-50">
                   Blood Request Chat
                 </h1>
-                <p className="text-xs text-bone-200/60">
-                  Request #{chatId?.slice(0, 8) ?? "—"}…
+                <p className="flex items-center gap-1.5 text-xs text-bone-200/60">
+                  <span
+                    className={`inline-block h-1.5 w-1.5 rounded-full ${
+                      wsConnected ? "bg-emerald-400" : "bg-amber-400"
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span>{wsConnected ? "Live" : "Connecting"}</span>
+                  <span>· Request #{chatId?.slice(0, 8) ?? "—"}…</span>
                 </p>
               </div>
             </div>

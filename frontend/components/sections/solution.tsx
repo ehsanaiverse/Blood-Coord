@@ -17,7 +17,7 @@ const features = [
   {
     icon: MagnifyingGlass,
     title: "Matched by blood group & location",
-    body: "The engine filters by compatibility, availability, and how close a donor is — no manual searching.",
+    body: "The engine filters by compatibility, availability, and how close a donor is no manual searching.",
   },
   {
     icon: ChatCircleDots,
@@ -50,7 +50,7 @@ export function Solution() {
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-blood-400 opacity-75" />
               <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-blood-500" />
             </span>
-            <span className="text-sm font-medium text-ink-600">Live — donor availability tracked in real time</span>
+            <span className="text-sm font-medium text-ink-600">Live donor availability tracked in real time</span>
           </div>
         </div>
 

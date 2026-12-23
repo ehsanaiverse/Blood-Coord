@@ -15,7 +15,7 @@ const problems = [
   {
     icon: Question,
     title: "The right donor is hiding",
-    body: "Thousands of willing donors exist — but no one knows who's eligible, available, or nearby when an emergency hits. The match is pure luck.",
+    body: "Thousands of willing donors exist but no one knows who's eligible, available, or nearby when an emergency hits. The match is pure luck.",
   },
   {
     icon: PhoneCall,

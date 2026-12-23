@@ -24,6 +24,8 @@ class DonorRequestOut(BaseModel):
     urgency: str
     status: Literal["PENDING", "ACCEPTED", "REJECTED", "COMPLETED"]
     requester_name: str
+    donor_name: str = ""
+    donor_blood_group: str = ""
     created_at: datetime
 
 

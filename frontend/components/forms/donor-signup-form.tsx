@@ -2,8 +2,15 @@ import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { authApi } from "@/lib/auth-client";
 import { Button, Field, PasswordInput, Select, TextInput } from "@/components/ui/form";
-import { PhoneInput, toFullPhone } from "@/components/ui/phone-input";
+import { ErrorPopup } from "@/components/ui/error-popup";
 import { PasswordStrength } from "@/components/ui/password-strength";
+import {
+  EMAIL_ERROR_MESSAGE,
+  GMAIL_EMAIL_PATTERN,
+  PASSWORD_ERROR_MESSAGE,
+  isGmailEmail,
+  isStrongPassword,
+} from "@/lib/validation";
 import type { BloodGroup } from "@/types";
 
 const BLOOD_GROUPS: BloodGroup[] = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
@@ -14,6 +21,7 @@ export function DonorSignupForm() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -21,16 +29,38 @@ export function DonorSignupForm() {
     setLoading(true);
 
     const form = new FormData(e.currentTarget);
+    const submittedPassword = String(form.get("password") ?? "");
+    const submittedConfirmPassword = String(form.get("confirm_password") ?? "");
+    const email = String(form.get("email") ?? "").trim().toLowerCase();
+    if (!String(form.get("name") ?? "").trim() || !String(form.get("gender") ?? "") || !String(form.get("blood_group") ?? "") || !String(form.get("address") ?? "").trim() || !form.get("age")) {
+      setError("Please fill in all required fields.");
+      setLoading(false);
+      return;
+    }
+    if (!isGmailEmail(email)) {
+      setError(EMAIL_ERROR_MESSAGE);
+      setLoading(false);
+      return;
+    }
+    if (!isStrongPassword(submittedPassword)) {
+      setError(PASSWORD_ERROR_MESSAGE);
+      setLoading(false);
+      return;
+    }
+    if (submittedPassword !== submittedConfirmPassword) {
+      setError("Password and confirm password do not match.");
+      setLoading(false);
+      return;
+    }
     const payload = {
       name: String(form.get("name") ?? "").trim(),
       age: Number(form.get("age")),
       gender: String(form.get("gender") ?? ""),
       blood_group: String(form.get("blood_group") ?? "") as BloodGroup,
-      // Assemble full number: fixed +92 prefix + national digits (min 10).
-      phone_number: toFullPhone(String(form.get("phone_number") ?? "")),
-      email: String(form.get("email") ?? "").trim().toLowerCase(),
+      email,
       address: String(form.get("address") ?? "").trim(),
-      password: String(form.get("password") ?? ""),
+      password: submittedPassword,
+      confirm_password: submittedConfirmPassword,
       weight: form.get("weight") ? Number(form.get("weight")) : undefined,
       health_status: String(form.get("health_status") ?? "").trim() || undefined,
     };
@@ -38,7 +68,7 @@ export function DonorSignupForm() {
     try {
       await authApi.signupDonor(payload);
       sessionStorage.setItem("bc_signup_password", payload.password);
-      navigate(`/verify-phone?role=donor&phone=${encodeURIComponent(payload.phone_number)}&email=${encodeURIComponent(payload.email)}`);
+      navigate(`/verify-email?role=donor&email=${encodeURIComponent(payload.email)}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
     } finally {
@@ -47,13 +77,9 @@ export function DonorSignupForm() {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-5">
-      {error ? (
-        <div className="rounded-xl border border-blood-600/20 bg-blood-50 px-4 py-3 text-sm text-blood-700">
-          {error}
-        </div>
-      ) : null}
-
+    <>
+    <ErrorPopup message={error} onClose={() => setError(null)} />
+    <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-5">
       <Field label="Full name" htmlFor="name">
         <TextInput id="name" name="name" required minLength={2} maxLength={100} placeholder="e.g. Ayesha Khan" />
       </Field>
@@ -85,31 +111,15 @@ export function DonorSignupForm() {
         </Select>
       </Field>
 
-      <Field
-        label="Phone number"
-        htmlFor="phone_number"
-        error="Phone number must be at least 10 digits."
-      >
-        <PhoneInput
-          id="phone_number"
-          name="phone_number"
-          required
-          minLength={10}
-          pattern="\d{10,}"
-          title="Enter 10-digit national number, e.g. 3001234567"
-          placeholder="3001234567"
-        />
-      </Field>
-
-
-      <Field label="Email" htmlFor="email" hint="Verification code will be sent to this email.">
+      <Field label="Email address" htmlFor="email">
         <TextInput
           id="email"
           name="email"
           type="email"
           required
-          maxLength={255}
-          placeholder="e.g. ali@example.com"
+          pattern={GMAIL_EMAIL_PATTERN}
+          title={EMAIL_ERROR_MESSAGE}
+          placeholder="you@gmail.com"
           autoComplete="email"
         />
       </Field>
@@ -139,6 +149,20 @@ export function DonorSignupForm() {
       </Field>
       <PasswordStrength password={password} />
 
+      <Field label="Confirm password" htmlFor="confirm_password">
+        <PasswordInput
+          id="confirm_password"
+          name="confirm_password"
+          type="password"
+          required
+          minLength={8}
+          placeholder="••••••••"
+          value={confirmPassword}
+          onChange={(e) => setConfirmPassword(e.target.value)}
+          autoComplete="new-password"
+        />
+      </Field>
+
       <details className="text-sm text-ink-600">
         <summary className="cursor-pointer text-left font-medium text-ink-700">Optional medical details</summary>
         <div className="mt-4 flex flex-col gap-4">
@@ -162,5 +186,6 @@ export function DonorSignupForm() {
         </Link>
       </p>
     </form>
+    </>
   );
 }

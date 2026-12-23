@@ -3,18 +3,26 @@ import { Link, useSearchParams } from "react-router-dom";
 import { ArrowLeft, CheckCircle } from "@phosphor-icons/react";
 import { AuthShell } from "@/components/ui/auth-shell";
 import { Button, Field, PasswordInput, TextInput } from "@/components/ui/form";
-import { PhoneInput, toFullPhone } from "@/components/ui/phone-input";
+import { ErrorPopup } from "@/components/ui/error-popup";
+import { PasswordStrength } from "@/components/ui/password-strength";
 import { authApi } from "@/lib/auth-client";
+import {
+  EMAIL_ERROR_MESSAGE,
+  GMAIL_EMAIL_PATTERN,
+  PASSWORD_ERROR_MESSAGE,
+  isGmailEmail,
+  isStrongPassword,
+} from "@/lib/validation";
 
 type Role = "donor" | "requester";
-type Step = "phone" | "code" | "password" | "done";
+type Step = "email" | "code" | "password" | "done";
 
 function ForgotPasswordInner() {
   const [searchParams] = useSearchParams();
   const role: Role = searchParams.get("role") === "requester" ? "requester" : "donor";
 
-  const [step, setStep] = useState<Step>("phone");
-  const [phone, setPhone] = useState("");
+  const [step, setStep] = useState<Step>("email");
+  const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -26,13 +34,18 @@ function ForgotPasswordInner() {
     setError(null);
     setLoading(true);
     try {
-      const fullPhone = toFullPhone(phone);
-      if (role === "donor") {
-        await authApi.forgotPasswordDonor(fullPhone);
-      } else {
-        await authApi.forgotPasswordRequester(fullPhone);
+      const normalizedEmail = email.trim().toLowerCase();
+      if (!isGmailEmail(normalizedEmail)) {
+        setError(EMAIL_ERROR_MESSAGE);
+        setLoading(false);
+        return;
       }
-      setPhone(fullPhone);
+      if (role === "donor") {
+        await authApi.forgotPasswordDonor(normalizedEmail);
+      } else {
+        await authApi.forgotPasswordRequester(normalizedEmail);
+      }
+      setEmail(normalizedEmail);
       setStep("code");
       setSuccess("A verification code has been sent to your email.");
     } catch (err) {
@@ -47,10 +60,15 @@ function ForgotPasswordInner() {
     setError(null);
     setLoading(true);
     try {
+      if (code.trim().length !== 6) {
+        setError("Enter the 6-digit verification code.");
+        setLoading(false);
+        return;
+      }
       if (role === "donor") {
-        await authApi.verifyResetCodeDonor(phone, code);
+        await authApi.verifyResetCodeDonor(email, code);
       } else {
-        await authApi.verifyResetCodeRequester(phone, code);
+        await authApi.verifyResetCodeRequester(email, code);
       }
       setStep("password");
       setSuccess(null);
@@ -66,10 +84,15 @@ function ForgotPasswordInner() {
     setError(null);
     setLoading(true);
     try {
+      if (!isStrongPassword(newPassword)) {
+        setError(PASSWORD_ERROR_MESSAGE);
+        setLoading(false);
+        return;
+      }
       if (role === "donor") {
-        await authApi.resetPasswordDonor(phone, code, newPassword);
+        await authApi.resetPasswordDonor(email, code, newPassword);
       } else {
-        await authApi.resetPasswordRequester(phone, code, newPassword);
+        await authApi.resetPasswordRequester(email, code, newPassword);
       }
       setStep("done");
     } catch (err) {
@@ -81,6 +104,7 @@ function ForgotPasswordInner() {
 
   return (
     <div className="flex flex-col gap-6">
+      <ErrorPopup message={error} onClose={() => setError(null)} />
       <Link
         to="/login"
         className="inline-flex items-center gap-1.5 text-sm text-ink-500 hover:text-ink-800"
@@ -89,26 +113,26 @@ function ForgotPasswordInner() {
         Back to login
       </Link>
 
-      {step === "phone" && (
-        <form onSubmit={handleSendCode} className="flex flex-col gap-5">
-          {error ? (
-            <div className="rounded-xl border border-blood-600/20 bg-blood-50 px-4 py-3 text-sm text-blood-700">
-              {error}
+      {step === "email" && (
+        <form onSubmit={handleSendCode} noValidate className="flex flex-col gap-5">
+          {success ? (
+            <div className="rounded-xl border border-emerald-600/20 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+              {success}
             </div>
           ) : null}
 
-          <Field label="Phone number" htmlFor="phone_number">
-            <PhoneInput
-              id="phone_number"
-              name="phone_number"
+          <Field label="Email address" htmlFor="email">
+            <TextInput
+              id="email"
+              name="email"
+              type="email"
               required
-              minLength={10}
-              pattern="\d{10,}"
-              title="Enter 10-digit national number, e.g. 3001234567"
-              placeholder="3001234567"
-              autoComplete="tel"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
+              pattern={GMAIL_EMAIL_PATTERN}
+              title={EMAIL_ERROR_MESSAGE}
+              placeholder="you@gmail.com"
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
             />
           </Field>
 
@@ -119,16 +143,10 @@ function ForgotPasswordInner() {
       )}
 
       {step === "code" && (
-        <form onSubmit={handleVerifyCode} className="flex flex-col gap-5">
+        <form onSubmit={handleVerifyCode} noValidate className="flex flex-col gap-5">
           {success ? (
             <div className="rounded-xl border border-emerald-600/20 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
               {success}
-            </div>
-          ) : null}
-
-          {error ? (
-            <div className="rounded-xl border border-blood-600/20 bg-blood-50 px-4 py-3 text-sm text-blood-700">
-              {error}
             </div>
           ) : null}
 
@@ -153,13 +171,7 @@ function ForgotPasswordInner() {
       )}
 
       {step === "password" && (
-        <form onSubmit={handleResetPassword} className="flex flex-col gap-5">
-          {error ? (
-            <div className="rounded-xl border border-blood-600/20 bg-blood-50 px-4 py-3 text-sm text-blood-700">
-              {error}
-            </div>
-          ) : null}
-
+        <form onSubmit={handleResetPassword} noValidate className="flex flex-col gap-5">
           <Field label="New password" htmlFor="new_password">
             <PasswordInput
               id="new_password"
@@ -172,6 +184,7 @@ function ForgotPasswordInner() {
               onChange={(e) => setNewPassword(e.target.value)}
             />
           </Field>
+          <PasswordStrength password={newPassword} />
 
           <Button type="submit" fullWidth loading={loading}>
             Reset password
@@ -199,7 +212,7 @@ export default function ForgotPasswordPage() {
   return (
     <AuthShell
       title="Reset password"
-      subtitle="Enter your phone number and we'll email you a verification code."
+      subtitle="Enter your email address and we'll send you a verification code."
     >
       <Suspense fallback={null}>
         <ForgotPasswordInner />

@@ -14,12 +14,10 @@ class Requester(Base):
     public_id = uuid_column()
 
     name = Column(String, nullable=False)
-    phone_number = Column(String, unique=True, nullable=False, index=True)
+    email = Column(String, unique=True, nullable=False, index=True)
     address = Column(String, nullable=False)
 
     hashed_password = Column(String, nullable=False)
-    phone_verified = Column(Boolean, default=False)
-    email = Column(String, unique=True, nullable=True, index=True)
     email_verified = Column(Boolean, default=False)
 
     blood_requests = relationship(

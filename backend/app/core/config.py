@@ -21,16 +21,22 @@ class Settings(BaseSettings):
     ]
     COOKIE_SECURE: bool = False  # Set True in production (HTTPS)
     COOKIE_DOMAIN: str | None = None
-    # Email delivery for verification codes (default OTP channel):
-    # "console" logs the message (development only), "smtp" sends real
-    # email via SMTP (Gmail app password, Brevo, ...).
-    EMAIL_PROVIDER: str = "console"
+    # Email delivery for verification codes:
+    # "auto" sends via SMTP when SMTP_HOST and a sender are set, else prints
+    # to the terminal; "console" never sends; "smtp" (production) requires
+    # full SMTP settings.
+    EMAIL_PROVIDER: str = "auto"
     SMTP_HOST: str = ""
     SMTP_PORT: int = 587
     SMTP_USERNAME: str = ""
     SMTP_PASSWORD: str = ""
+    # SMTP_FROM (Render) and SMTP_FROM_EMAIL are interchangeable.
     SMTP_FROM: str = ""
+    SMTP_FROM_EMAIL: str = ""
+    SMTP_FROM_NAME: str = "BloodCoord"
     SMTP_USE_TLS: bool = True
+    SMTP_USE_SSL: bool = False
+    EMAIL_LOG_TO_TERMINAL: bool = True
     # SMS delivery (alternative channel): "console" logs the message
     # (development only), "twilio" sends a real SMS.
     SMS_PROVIDER: str = "console"
@@ -50,6 +56,11 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _validate_required_settings(self) -> "Settings":
         errors = []
+        self.SMTP_FROM_EMAIL = self.SMTP_FROM_EMAIL or self.SMTP_FROM
+        self.SMTP_FROM = self.SMTP_FROM or self.SMTP_FROM_EMAIL
+        # Real-email mode must not write live OTP codes to the logs by default.
+        if self.EMAIL_PROVIDER.lower() == "smtp" and "EMAIL_LOG_TO_TERMINAL" not in self.model_fields_set:
+            self.EMAIL_LOG_TO_TERMINAL = False
         if not self.DATABASE_URL:
             errors.append("DATABASE_URL is required")
         if not self.SECRET_KEY:
@@ -74,6 +85,8 @@ class Settings(BaseSettings):
             )
         if errors:
             raise ValueError("; ".join(errors))
+        if self.ACCESS_TOKEN_EXPIRE_MINUTES < 30:
+            self.ACCESS_TOKEN_EXPIRE_MINUTES = 30
         return self
 
 

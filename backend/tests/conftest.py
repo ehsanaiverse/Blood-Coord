@@ -10,6 +10,9 @@ os.environ["REFRESH_SECRET_KEY"] = "test-refresh-key-for-pytest-only-9876543210"
 # Never send real email/SMS from tests, even if backend/.env enables SMTP.
 os.environ["EMAIL_PROVIDER"] = "console"
 os.environ["SMS_PROVIDER"] = "console"
+os.environ["SMTP_HOST"] = ""
+os.environ["SMTP_FROM"] = ""
+os.environ["SMTP_FROM_EMAIL"] = ""
 
 import pytest
 from fastapi.testclient import TestClient
@@ -19,11 +22,7 @@ from app.main import app
 
 
 def unique_email() -> str:
-    return f"user-{uuid.uuid4().hex[:12]}@example.com"
-
-
-def unique_phone() -> str:
-    return "+92300" + f"{uuid.uuid4().int % 10_000_000:07d}"
+    return f"user-{uuid.uuid4().hex[:12]}@gmail.com"
 
 
 def csrf_headers(client: TestClient) -> dict:

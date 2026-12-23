@@ -1,6 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
+from app.core import email as otp_email
 from app.core.config import Settings, settings
 from app.services import email as email_service
 
@@ -75,3 +76,65 @@ def test_test_suite_never_uses_real_email_or_sms_provider():
 
     assert settings.EMAIL_PROVIDER == "console"
     assert settings.SMS_PROVIDER == "console"
+
+
+def _render_settings(**overrides) -> Settings:
+    """The variables render.yaml defines, isolated from any local .env file."""
+    values = dict(
+        DATABASE_URL="sqlite:///./x.db",
+        SECRET_KEY="a",
+        REFRESH_SECRET_KEY="b",
+        EMAIL_PROVIDER="smtp",
+        SMTP_HOST="smtp.example.com",
+        SMTP_USERNAME="user@example.com",
+        SMTP_PASSWORD="app-password",
+        SMTP_FROM="user@example.com",
+        SMTP_FROM_EMAIL="",
+    )
+    values.update(overrides)
+    return Settings(_env_file=None, **values)
+
+
+def test_render_settings_send_otp_and_keep_codes_out_of_logs(monkeypatch, capsys, caplog):
+    monkeypatch.delenv("EMAIL_LOG_TO_TERMINAL", raising=False)
+    monkeypatch.setattr(otp_email, "settings", _render_settings())
+    sent = []
+
+    class FakeSMTP:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def starttls(self, **kwargs):
+            pass
+
+        def login(self, *args):
+            pass
+
+        def send_message(self, message):
+            sent.append(message)
+
+    monkeypatch.setattr(otp_email.smtplib, "SMTP", FakeSMTP)
+    with caplog.at_level("INFO"):
+        otp_email.send_otp_email("b@gmail.com", "123456", "signup")
+
+    assert len(sent) == 1
+    assert "user@example.com" in sent[0]["From"]
+    assert "123456" in sent[0].get_body(("plain",)).get_content()
+    assert "123456" not in capsys.readouterr().out
+    assert "123456" not in caplog.text
+
+
+def test_console_provider_never_opens_smtp(monkeypatch):
+    monkeypatch.setattr(otp_email, "settings", _render_settings(EMAIL_PROVIDER="console"))
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("console mode must not open an SMTP connection")
+
+    monkeypatch.setattr(otp_email.smtplib, "SMTP", refuse)
+    otp_email.send_otp_email("b@gmail.com", "123456", "signup")

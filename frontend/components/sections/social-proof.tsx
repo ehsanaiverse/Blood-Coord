@@ -13,7 +13,7 @@ export function SocialProof() {
       <div className="container-shell py-16 md:py-20">
         <Reveal className="mb-10 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
           <p className="max-w-md text-pretty text-lg font-medium text-ink-600">
-            Serving an entire region's blood supply network — donors, hospitals,
+            Serving an entire region's blood supply network donors, hospitals,
             and families who couldn't wait.
           </p>
         </Reveal>

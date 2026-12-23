@@ -43,7 +43,7 @@ _dirty = False
 REDIS_PREFIX = "blood_coord:rate_limit:"
 
 
-def _check_redis(ip: str) -> bool:
+def _check_redis(ip: str, max_attempts: int = MAX_ATTEMPTS) -> bool:
     """Check rate limit via Redis. Returns True if allowed, raises 429 if not."""
     if _redis_client is None:
         return False
@@ -55,10 +55,10 @@ def _check_redis(ip: str) -> bool:
     pipe.zcard(key)
     pipe.expire(key, WINDOW_SECONDS)
     _, _, count, _ = pipe.execute()
-    if count > MAX_ATTEMPTS:
+    if count > max_attempts:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many login attempts. Try again in 5 minutes.",
+            detail="Too many attempts. Try again in 5 minutes.",
         )
     return True
 
@@ -118,9 +118,9 @@ def _maybe_flush() -> None:
         _flush()
 
 
-def check_rate_limit(ip: str) -> None:
-    """Raise 429 if too many login attempts from this IP."""
-    if _check_redis(ip):
+def check_rate_limit(ip: str, max_attempts: int = MAX_ATTEMPTS) -> None:
+    """Raise 429 if too many attempts for this key."""
+    if _check_redis(ip, max_attempts):
         return
 
     with _lock:
@@ -128,10 +128,10 @@ def check_rate_limit(ip: str) -> None:
         now = time.time()
         _sweep(now)
         attempts = _data.setdefault(ip, [])
-        if len(attempts) >= MAX_ATTEMPTS:
+        if len(attempts) >= max_attempts:
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="Too many login attempts. Try again in 5 minutes.",
+                detail="Too many attempts. Try again in 5 minutes.",
             )
         _dirty = True
         _maybe_flush()

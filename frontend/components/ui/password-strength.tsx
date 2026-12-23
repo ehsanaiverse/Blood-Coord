@@ -1,12 +1,6 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Check, X } from "@phosphor-icons/react";
-
-const RULES = [
-  { label: "8+ characters", test: (p: string) => p.length >= 8 },
-  { label: "Upper & lowercase", test: (p: string) => /[a-z]/.test(p) && /[A-Z]/.test(p) },
-  { label: "A number", test: (p: string) => /\d/.test(p) },
-  { label: "A symbol", test: (p: string) => /[^A-Za-z0-9]/.test(p) },
-];
+import { PASSWORD_RULES as RULES } from "@/lib/validation";
 
 const LEVELS = [
   { label: "Weak", bar: "bg-blood-500", text: "text-blood-600" },

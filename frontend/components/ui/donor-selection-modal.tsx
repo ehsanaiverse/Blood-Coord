@@ -17,6 +17,7 @@ export function DonorSelectionModal({ requestPublicId, onClose, onNotified }: Do
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
+  const [notifiedCount, setNotifiedCount] = useState(0);
   const modalRef = useRef<HTMLDivElement>(null);
   const firstFocusableRef = useRef<HTMLButtonElement>(null);
 
@@ -76,7 +77,8 @@ export function DonorSelectionModal({ requestPublicId, onClose, onNotified }: Do
     if (selected.size === 0) return;
     setSending(true);
     try {
-      await requestsApi.notifyDonors(requestPublicId, Array.from(selected));
+      const result = await requestsApi.notifyDonors(requestPublicId, Array.from(selected));
+      setNotifiedCount(result.notified);
       setSent(true);
       setTimeout(() => {
         onNotified();
@@ -126,7 +128,7 @@ export function DonorSelectionModal({ requestPublicId, onClose, onNotified }: Do
               </span>
               <p className="mt-4 text-lg font-semibold text-ink-950">Notifications Sent!</p>
               <p className="mt-1 text-sm text-ink-500">
-                {selected.size} donor{selected.size !== 1 ? "s" : ""} have been notified
+                {notifiedCount} donor{notifiedCount !== 1 ? "s" : ""} notified
               </p>
             </div>
           ) : totalDonors === 0 ? (
@@ -234,14 +236,14 @@ function DonorCard({
   requestPublicId: string;
 }) {
   const [sending, setSending] = useState(false);
-  const [sent, setSent] = useState(false);
+  const [sentState, setSentState] = useState<"sent" | "already" | null>(null);
 
   async function handleSendRequest(e: React.MouseEvent) {
     e.stopPropagation();
     setSending(true);
     try {
-      await requestsApi.sendRequest(requestPublicId, donor.public_id);
-      setSent(true);
+      const result = await requestsApi.notifyDonors(requestPublicId, [donor.public_id]);
+      setSentState(result.notified > 0 ? "sent" : "already");
     } catch {
       // handle silently
     } finally {
@@ -269,10 +271,15 @@ function DonorCard({
       <div className="min-w-0 flex-1">
         <p className="text-sm font-semibold text-ink-900">{donor.name}</p>
         <p className="mt-0.5 text-xs text-ink-500 truncate">{donor.address}</p>
+        {donor.previous_status === "REJECTED" ? (
+          <span className="mt-1 inline-flex rounded-full border border-amber-600/20 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800">
+            Declined before
+          </span>
+        ) : null}
       </div>
-      {sent ? (
+      {sentState ? (
         <span className="shrink-0 rounded-full bg-emerald-100 px-3 py-1.5 text-xs font-semibold text-emerald-700">
-          Request Sent
+          {sentState === "already" ? "Already Sent" : "Request Sent"}
         </span>
       ) : (
         <button
@@ -282,7 +289,7 @@ function DonorCard({
           className="shrink-0 rounded-full bg-blood-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blood-500 disabled:opacity-50"
           title="Send request to donor"
         >
-          {sending ? "Sending..." : "Send Request"}
+          {sending ? "Sending..." : donor.previous_status === "REJECTED" ? "Send Again" : "Send Request"}
         </button>
       )}
       <span

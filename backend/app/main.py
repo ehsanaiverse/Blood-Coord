@@ -10,13 +10,14 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api.v1.router import api_router
 from app.core.config import settings
-from app.core.database import Base, engine
+from app.core.database import Base, engine, backfill_donation_records, ensure_email_auth_schema
 from app.models import donor  # noqa: F401
 from app.models import requester
 from app.models import blood_request
 from app.models import chat
 from app.models import notification
 from app.models import donor_request
+from app.models import donation_record  # noqa: F401
 from app.models import verification_code  # noqa: F401
 
 logging.basicConfig(
@@ -27,7 +28,9 @@ logger = logging.getLogger(__name__)
 
 # For the prototype we create tables directly on startup.
 # In production, use `alembic upgrade head` instead.
+ensure_email_auth_schema()
 Base.metadata.create_all(bind=engine)
+backfill_donation_records()
 
 # Heal chat threads created before public_id was set on the raw INSERT.
 from app.core.database import SessionLocal  # noqa: E402

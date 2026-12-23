@@ -46,6 +46,28 @@
     background-color: var(--color-blood-100);
     color: var(--color-ink-950);
   }
+
+  :focus-visible {
+    outline: 3px solid var(--color-blood-600);
+    outline-offset: 3px;
+  }
+
+  input,
+  textarea,
+  select {
+    caret-color: #a32a2a;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    border: 3px solid var(--color-bone-100);
+    border-radius: 999px;
+    background: var(--color-ink-700);
+  }
 }
 
 @layer utilities {
@@ -91,5 +113,26 @@
   }
   to {
     transform: rotate(360deg);
+  }
+}
+
+@keyframes popup-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-popup-in {
+  animation: popup-in 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-popup-in {
+    animation: none;
   }
 }

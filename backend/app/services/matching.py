@@ -3,12 +3,20 @@
 from datetime import date, timedelta
 
 from sqlalchemy.orm import Session
-from sqlalchemy import or_
+from sqlalchemy import select
 
+from app.crud.donor import get_donor_ids_with_recent_donation
 from app.models.donor import Donor
 from app.models.blood_request import BloodRequest
+from app.models.donor_request import DonorRequest
 
 DONATION_COOLDOWN_DAYS = 120
+
+
+def donors_on_cooldown(db: Session) -> set[int]:
+    """Donor IDs blocked by the 120-day donation cooldown."""
+    cutoff = date.today() - timedelta(days=DONATION_COOLDOWN_DAYS)
+    return get_donor_ids_with_recent_donation(db, cutoff)
 
 BLOOD_COMPATIBILITY: dict[str, list[str]] = {
     "O-":  ["O-"],
@@ -27,16 +35,13 @@ def find_matching_donors(db: Session, blood_request: BloodRequest) -> list[Donor
     if not compatible_groups:
         return []
 
-    cooldown_cutoff = date.today() - timedelta(days=DONATION_COOLDOWN_DAYS)
+    on_cooldown = donors_on_cooldown(db)
 
     query = db.query(Donor).filter(
         Donor.blood_group.in_(compatible_groups),
         Donor.eligible_status.is_(True),
         Donor.available_to_donate.is_(True),
-        or_(
-            Donor.last_donation_date.is_(None),  # never donated
-            Donor.last_donation_date <= cooldown_cutoff,
-        ),
+        ~Donor.id.in_(on_cooldown),
     )
 
     donors = query.all()
@@ -66,13 +71,21 @@ for _req_type, _donor_groups in BLOOD_COMPATIBILITY.items():
 
 
 def find_matching_requests_for_donor(db: Session, donor: Donor) -> list[BloodRequest]:
+    if donor.id in donors_on_cooldown(db):
+        return []
+
     compatible_request_types = DONOR_CAN_SUPPLY.get(donor.blood_group, [])
     if not compatible_request_types:
         return []
 
+    already_requested = select(DonorRequest.blood_request_id).where(
+        DonorRequest.donor_id == donor.id
+    )
+
     query = db.query(BloodRequest).filter(
         BloodRequest.blood_type.in_(compatible_request_types),
         BloodRequest.status == "PENDING",
+        ~BloodRequest.id.in_(already_requested),
     )
     requests = query.all()
 

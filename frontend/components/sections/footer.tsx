@@ -8,7 +8,6 @@ const baseColumns = [
     links: [
       { label: "For donors", href: "/signup-donor" },
       { label: "For requesters", href: "/signup-requester" },
-      { label: "Browse requests", href: "/search" },
     ],
   },
   {
@@ -56,7 +55,7 @@ export function Footer() {
             </Link>
             <p className="mt-5 text-pretty leading-relaxed text-ink-600">
               A real-time platform connecting blood donors with the people who
-              need them — by blood group, eligibility, and location. Private,
+              need them by blood group, eligibility, and location. Private,
               transparent, and built for the moment it matters.
             </p>
           </div>
@@ -85,7 +84,7 @@ export function Footer() {
         </div>
 
         <div className="mt-14 flex flex-col gap-4 border-t border-ink-900/10 pt-7 text-sm text-ink-500 sm:flex-row sm:items-center sm:justify-between">
-          <p>© {new Date().getFullYear()} Blood Coord. Giving isn't transactional — it's a system.</p>
+          <p>© {new Date().getFullYear()} Blood Coord. Giving isn't transactional it's a system.</p>
           <div className="flex items-center gap-5">
             <Link to="#" className="transition-colors hover:text-ink-900">
               Privacy

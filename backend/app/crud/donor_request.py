@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
 
@@ -32,6 +33,31 @@ def create_donor_request(
     db.commit()
     db.refresh(donor_request)
     return donor_request
+
+
+def resend_donor_request(
+    db: Session, blood_request_id: int, requester_id: int, donor_id: int
+) -> tuple[DonorRequest, bool]:
+    """Create a new request, or reopen a declined one. Returns (row, was_resent)."""
+    existing = (
+        db.query(DonorRequest)
+        .filter(
+            DonorRequest.donor_id == donor_id,
+            DonorRequest.blood_request_id == blood_request_id,
+        )
+        .first()
+    )
+    if existing:
+        if existing.status == "REJECTED":
+            existing.status = "PENDING"
+            existing.created_at = datetime.now(timezone.utc)
+            db.commit()
+            db.refresh(existing)
+            return existing, True
+        return existing, False
+
+    donor_request = create_donor_request(db, blood_request_id, requester_id, donor_id)
+    return donor_request, True
 
 
 def get_incoming_requests_for_donor(db: Session, donor_id: int) -> list[DonorRequest]:
