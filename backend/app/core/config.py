@@ -23,8 +23,9 @@ class Settings(BaseSettings):
     COOKIE_DOMAIN: str | None = None
     # Email delivery for verification codes:
     # "auto" sends via SMTP when SMTP_HOST and a sender are set, else prints
-    # to the terminal; "console" never sends; "smtp" (production) requires
-    # full SMTP settings.
+    # to the terminal; "console" never sends; "smtp" requires full SMTP
+    # settings; "brevo" (production) sends through Brevo's HTTPS API, for hosts
+    # such as Render's free tier that block outbound SMTP ports.
     EMAIL_PROVIDER: str = "auto"
     SMTP_HOST: str = ""
     SMTP_PORT: int = 587
@@ -36,6 +37,9 @@ class Settings(BaseSettings):
     SMTP_FROM_NAME: str = "BloodCoord"
     SMTP_USE_TLS: bool = True
     SMTP_USE_SSL: bool = False
+    BREVO_API_KEY: str = ""
+    BREVO_SENDER_EMAIL: str = ""
+    BREVO_SENDER_NAME: str = "BloodCoord"
     EMAIL_LOG_TO_TERMINAL: bool = True
     # SMS delivery (alternative channel): "console" logs the message
     # (development only), "twilio" sends a real SMS.
@@ -58,8 +62,8 @@ class Settings(BaseSettings):
         errors = []
         self.SMTP_FROM_EMAIL = self.SMTP_FROM_EMAIL or self.SMTP_FROM
         self.SMTP_FROM = self.SMTP_FROM or self.SMTP_FROM_EMAIL
-        # Real-email mode must not write live OTP codes to the logs by default.
-        if self.EMAIL_PROVIDER.lower() == "smtp" and "EMAIL_LOG_TO_TERMINAL" not in self.model_fields_set:
+        # Real-email modes must not write live OTP codes to the logs by default.
+        if self.EMAIL_PROVIDER.lower() in ("smtp", "brevo") and "EMAIL_LOG_TO_TERMINAL" not in self.model_fields_set:
             self.EMAIL_LOG_TO_TERMINAL = False
         if not self.DATABASE_URL:
             errors.append("DATABASE_URL is required")
@@ -73,6 +77,13 @@ class Settings(BaseSettings):
             errors.append(
                 "SMTP_HOST, SMTP_USERNAME, SMTP_PASSWORD and SMTP_FROM "
                 "are required when EMAIL_PROVIDER=smtp"
+            )
+        if self.EMAIL_PROVIDER.lower() == "brevo" and not (
+            self.BREVO_API_KEY and self.BREVO_SENDER_EMAIL
+        ):
+            errors.append(
+                "BREVO_API_KEY and BREVO_SENDER_EMAIL "
+                "are required when EMAIL_PROVIDER=brevo"
             )
         if self.SMS_PROVIDER.lower() == "sendpk" and not self.SENDPK_API_KEY:
             errors.append("SENDPK_API_KEY is required when SMS_PROVIDER=sendpk")

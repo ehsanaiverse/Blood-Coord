@@ -5,9 +5,17 @@ import ssl
 from email.message import EmailMessage
 from email.utils import formataddr
 
+import httpx
+
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
+
+BREVO_API_URL = "https://api.brevo.com/v3/smtp/email"
+
+
+class EmailDeliveryError(OSError):
+    """Brevo send failed. An OSError because callers handle smtplib failures as such."""
 
 
 def _build_otp_html(code: str, purpose: str) -> str:
@@ -160,7 +168,47 @@ def _log_otp_to_terminal(email: str, code: str, purpose: str, smtp_configured: b
     logger.info("[EMAIL OTP] purpose=%s email=%s code=%s", purpose, email, code)
 
 
+def _send_via_brevo(email: str, subject: str, code: str, purpose: str) -> None:
+    try:
+        response = httpx.post(
+            BREVO_API_URL,
+            headers={
+                "api-key": settings.BREVO_API_KEY,
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            },
+            json={
+                "sender": {
+                    "name": settings.BREVO_SENDER_NAME,
+                    "email": settings.BREVO_SENDER_EMAIL,
+                },
+                "to": [{"email": email}],
+                "subject": subject,
+                "htmlContent": _build_otp_html(code, purpose),
+                "textContent": _build_otp_text(code, purpose),
+            },
+            timeout=15,
+        )
+    except (httpx.HTTPError, UnicodeError) as exc:
+        # Callers log the traceback, and httpx errors can quote the API key
+        # header, so report only the error type and drop the original.
+        raise EmailDeliveryError(f"Brevo API request failed: {type(exc).__name__}") from None
+    if response.status_code != 201:
+        raise EmailDeliveryError(f"Brevo API returned HTTP {response.status_code}")
+
+
 def send_otp_email(email: str, code: str, purpose: str) -> None:
+    if purpose == "signup":
+        subject = "Verify your BloodCoord account"
+    elif purpose == "delete_account":
+        subject = "Confirm deletion of your BloodCoord account"
+    else:
+        subject = "Reset your BloodCoord password"
+
+    if settings.EMAIL_PROVIDER.lower() == "brevo":
+        _send_via_brevo(email, subject, code, purpose)
+        return
+
     smtp_configured = settings.EMAIL_PROVIDER.lower() != "console" and bool(
         settings.SMTP_HOST and settings.SMTP_FROM_EMAIL
     )
@@ -170,13 +218,6 @@ def send_otp_email(email: str, code: str, purpose: str) -> None:
 
     if not smtp_configured:
         return
-
-    if purpose == "signup":
-        subject = "Verify your BloodCoord account"
-    elif purpose == "delete_account":
-        subject = "Confirm deletion of your BloodCoord account"
-    else:
-        subject = "Reset your BloodCoord password"
 
     message = EmailMessage()
     message["Subject"] = subject
