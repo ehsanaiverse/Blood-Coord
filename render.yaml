@@ -19,8 +19,17 @@ services:
         generateValue: true
       - key: REFRESH_SECRET_KEY
         generateValue: true
+      # Render's free tier blocks SMTP ports, so email goes over Brevo's HTTPS API.
       - key: EMAIL_PROVIDER
-        value: smtp
+        value: brevo
+      - key: BREVO_API_KEY
+        sync: false
+      # Must be a sender verified in Brevo
+      - key: BREVO_SENDER_EMAIL
+        sync: false
+      - key: BREVO_SENDER_NAME
+        value: BloodCoord
+      # SMTP settings are only used when EMAIL_PROVIDER is smtp or auto
       - key: SMTP_HOST
         value: smtp.gmail.com
       - key: SMTP_PORT

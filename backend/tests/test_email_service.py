@@ -1,9 +1,16 @@
+import json
+import traceback
+from types import SimpleNamespace
+
+import httpx
 import pytest
 from pydantic import ValidationError
 
 from app.core import email as otp_email
 from app.core.config import Settings, settings
 from app.services import email as email_service
+from tests.conftest import post_json, unique_email
+from tests.test_otp_hardening import ROLES
 
 
 def test_console_provider_logs_and_returns_true(monkeypatch):
@@ -138,3 +145,139 @@ def test_console_provider_never_opens_smtp(monkeypatch):
 
     monkeypatch.setattr(otp_email.smtplib, "SMTP", refuse)
     otp_email.send_otp_email("b@gmail.com", "123456", "signup")
+
+
+BREVO_TEST_KEY = "test-brevo-key"
+
+
+def _brevo_settings(**overrides) -> Settings:
+    values = dict(
+        EMAIL_PROVIDER="brevo",
+        BREVO_API_KEY=BREVO_TEST_KEY,
+        BREVO_SENDER_EMAIL="sender@example.com",
+    )
+    values.update(overrides)
+    return _render_settings(**values)
+
+
+@pytest.fixture()
+def brevo(monkeypatch):
+    """Brevo mode with real httpx on top of a fake network; SMTP is refused."""
+    monkeypatch.delenv("EMAIL_LOG_TO_TERMINAL", raising=False)
+    monkeypatch.delenv("BREVO_SENDER_NAME", raising=False)
+    monkeypatch.setattr(otp_email, "settings", _brevo_settings())
+
+    def refuse_smtp(*args, **kwargs):
+        raise AssertionError("brevo mode must not open an SMTP connection")
+
+    monkeypatch.setattr(otp_email.smtplib, "SMTP", refuse_smtp)
+    monkeypatch.setattr(otp_email.smtplib, "SMTP_SSL", refuse_smtp)
+
+    network = SimpleNamespace(
+        requests=[],
+        respond=lambda request: httpx.Response(201, json={"messageId": "<1@example.com>"}),
+    )
+
+    def handle_request(transport, request):
+        network.requests.append(request)
+        return network.respond(request)
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", handle_request)
+    return network
+
+
+@pytest.mark.parametrize(
+    "purpose, subject",
+    [
+        ("signup", "Verify your BloodCoord account"),
+        ("delete_account", "Confirm deletion of your BloodCoord account"),
+        ("reset", "Reset your BloodCoord password"),
+    ],
+)
+def test_brevo_posts_otp_email_to_https_api(brevo, purpose, subject):
+    otp_email.send_otp_email("b@gmail.com", "123456", purpose)
+
+    assert len(brevo.requests) == 1
+    request = brevo.requests[0]
+    assert request.method == "POST"
+    assert str(request.url) == "https://api.brevo.com/v3/smtp/email"
+    assert request.headers["api-key"] == BREVO_TEST_KEY
+    assert request.headers["content-type"] == "application/json"
+    assert request.headers["accept"] == "application/json"
+    assert set(request.extensions["timeout"].values()) == {15}
+
+    body = json.loads(request.content)
+    assert body["sender"] == {"name": "BloodCoord", "email": "sender@example.com"}
+    assert body["to"] == [{"email": "b@gmail.com"}]
+    assert body["subject"] == subject
+    assert "123456" in body["textContent"]
+    assert "<html" in body["htmlContent"] and "123456" in body["htmlContent"]
+
+
+def test_brevo_never_logs_the_code(brevo, capsys, caplog):
+    with caplog.at_level("DEBUG"):
+        otp_email.send_otp_email("b@gmail.com", "123456", "signup")
+
+    assert len(brevo.requests) == 1
+    assert "123456" not in capsys.readouterr().out
+    assert "123456" not in caplog.text
+    assert BREVO_TEST_KEY not in caplog.text
+
+
+@pytest.mark.parametrize("status", [200, 400, 401, 429, 500])
+def test_brevo_non_201_raises_with_status_but_no_secrets(brevo, status):
+    # A hostile/verbose error body must not be copied into the exception.
+    brevo.respond = lambda request: httpx.Response(status, text=f"{BREVO_TEST_KEY} 123456")
+
+    with pytest.raises(OSError, match=str(status)) as error:
+        otp_email.send_otp_email("b@gmail.com", "123456", "signup")
+
+    assert BREVO_TEST_KEY not in str(error.value)
+    assert "123456" not in str(error.value)
+
+
+def test_brevo_network_error_raises_without_secrets_in_traceback(brevo):
+    # httpx quotes the offending header value when a key has a stray newline.
+    def fail(request):
+        raise httpx.LocalProtocolError(f"Illegal header value b'{BREVO_TEST_KEY}'")
+
+    brevo.respond = fail
+    with pytest.raises(OSError) as error:
+        otp_email.send_otp_email("b@gmail.com", "123456", "signup")
+
+    logged = "".join(traceback.format_exception(error.value))
+    assert "LocalProtocolError" in logged
+    assert BREVO_TEST_KEY not in logged
+
+
+@pytest.mark.parametrize("role", ROLES)
+def test_brevo_failure_rolls_back_signup_with_503(client, brevo, role):
+    base, payload, _ = ROLES[role]
+    email = unique_email()
+    accepted = brevo.respond
+    brevo.respond = lambda request: httpx.Response(401, json={"code": "unauthorized"})
+    failed = post_json(client, f"{base}/signup", payload(email))
+    assert failed.status_code == 503, failed.text
+
+    brevo.respond = accepted
+    retry = post_json(client, f"{base}/signup", payload(email))
+    assert retry.status_code == 201, retry.text
+
+
+@pytest.mark.parametrize("missing", ["BREVO_API_KEY", "BREVO_SENDER_EMAIL"])
+def test_brevo_requires_key_and_sender_in_settings(missing):
+    with pytest.raises(ValidationError, match="are required when EMAIL_PROVIDER=brevo"):
+        _brevo_settings(**{missing: ""})
+
+
+def test_brevo_turns_terminal_code_logging_off_unless_explicitly_set(monkeypatch):
+    monkeypatch.delenv("EMAIL_LOG_TO_TERMINAL", raising=False)
+    assert _brevo_settings().EMAIL_LOG_TO_TERMINAL is False
+    assert _brevo_settings(EMAIL_LOG_TO_TERMINAL=True).EMAIL_LOG_TO_TERMINAL is True
+
+
+def test_brevo_malformed_api_key_raises_a_handled_error(monkeypatch, brevo):
+    # A non-ASCII character picked up when pasting the key fails before sending.
+    monkeypatch.setattr(otp_email.settings, "BREVO_API_KEY", BREVO_TEST_KEY + "\u200b")
+    with pytest.raises(OSError):
+        otp_email.send_otp_email("b@gmail.com", "123456", "signup")
