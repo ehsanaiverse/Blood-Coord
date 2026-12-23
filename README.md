@@ -1,26 +1,59 @@
-# Blood-Coord
+<div align="center">
 
-A blood donor and requester matching platform. Donors and requesters register
-with their phone numbers, requesters post blood requests, and donors are
-matched by blood-group compatibility and donation cooldown. Both sides can
-then talk through in-app chat without exposing their phone numbers.
+<img src="docs/assets/logo.svg" alt="BloodCoord logo" width="96" height="96" />
 
-The backend is a FastAPI service backed by SQLAlchemy, with JWT authentication,
-CSRF protection, and rate limiting on the auth endpoints. The frontend is a
-React and TypeScript single-page app built with Vite. PostgreSQL is used in
-the Docker setup, while SQLite works out of the box for local development.
+# BloodCoord
+
+**A blood donor and requester matching platform**
+
+[![CI](https://github.com/ehsanaiverse/Blood-Coord/actions/workflows/ci.yml/badge.svg)](https://github.com/ehsanaiverse/Blood-Coord/actions/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Supabase-3ECF8E?logo=supabase&logoColor=white)](https://supabase.com/)
+[![Render](https://img.shields.io/badge/Deployed%20on-Render-46E3B7?logo=render&logoColor=black)](https://blood-coord.onrender.com)
+
+BloodCoord connects people who need blood with compatible donors nearby.
+Requesters post a blood request, donors are matched by blood-group
+compatibility and donation cooldown, and both sides coordinate through
+in-app chat and real-time notifications.
+
+[**Live Demo**](https://blood-coord.onrender.com) ·
+[**API Docs**](https://blood-coord-api.onrender.com/docs) ·
+[**Report an Issue**](https://github.com/ehsanaiverse/Blood-Coord/issues)
+
+</div>
 
 ## Features
 
-- Donor and requester registration, login, email verification, and password reset
-- Donor profiles with availability and eligibility status
-- Blood request creation and lifecycle management
-- Matching by blood-group compatibility, eligibility, and a 120-day donation cooldown
-- Donation offers with accept, reject, and complete flows
-- One-to-one chat between matched donors and requesters
-- In-app notifications for new requests and updates
+- **Email authentication** — donor and requester signup with email OTP
+  verification, login, password reset, and account deletion
+- **Smart matching** — donors matched by blood-group compatibility,
+  eligibility, availability, and a 120-day donation cooldown
+- **Blood requests** — create, track, and manage requests through their
+  full lifecycle
+- **Donation offers** — accept, reject, and complete flows, with donation
+  history recorded for every completed donation
+- **Real-time chat** — one-to-one messaging between matched donors and
+  requesters over WebSockets
+- **Live notifications** — instant in-app updates for new requests,
+  offers, and messages
+- **Hardened auth** — JWT sessions, CSRF protection, OTP attempt rate
+  limiting, and signup rollback if the verification email fails
 
-## Running locally
+## Tech Stack
+
+| Layer | Technology |
+| --- | --- |
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS |
+| Backend | FastAPI, SQLAlchemy, Alembic, Pydantic |
+| Database | PostgreSQL (Supabase) in production, SQLite locally |
+| Email | Brevo HTTPS API in production, console/SMTP locally |
+| Real-time | WebSockets for chat and notifications |
+| Deployment | Render (Docker backend + static frontend), GitHub Actions CI |
+
+## Running Locally
 
 ### Backend
 
@@ -36,19 +69,12 @@ uvicorn app.main:app --reload
 The API runs at http://127.0.0.1:8000, with interactive docs at
 http://127.0.0.1:8000/docs and a health check at `/health`.
 
-Verification codes are delivered by **email** and are never returned by the
-API. Signup requires an email address; the phone number remains the login
-identity. By default `EMAIL_PROVIDER=console`, which only writes the code to
-the backend log for local development. To send real email, set
-`EMAIL_PROVIDER=smtp` in `backend/.env` with `SMTP_HOST`, `SMTP_PORT`
-(default 587), `SMTP_USERNAME`, `SMTP_PASSWORD`, and `SMTP_FROM` — this works
-with a Gmail app password (`smtp.gmail.com`) or Brevo SMTP
-(`smtp-relay.brevo.com`); see `backend/.env.example`.
-
-SMS providers (`SMS_PROVIDER=sendpk|twilio`) remain in the codebase as an
-alternative channel, but email is the default OTP channel (Twilio free
-trials are unavailable in Pakistan, and SendPK OTP requires verification
-and a paid package).
+Verification codes are delivered by **email** and are never returned by
+the API. By default `EMAIL_PROVIDER=console`, which only prints the code
+to the backend terminal for local development. To send real email, set
+`EMAIL_PROVIDER=brevo` with `BREVO_API_KEY` and a verified
+`BREVO_SENDER_EMAIL`, or `EMAIL_PROVIDER=smtp` with your SMTP settings.
+See `backend/.env.example` for every option.
 
 Run the backend tests with:
 
@@ -65,8 +91,8 @@ npm ci
 npm run dev
 ```
 
-The app runs at http://localhost:5173 and proxies API calls to the backend
-on port 8000.
+The app runs at http://localhost:5173 and proxies API calls to the
+backend on port 8000.
 
 ### Docker Compose
 
@@ -85,38 +111,35 @@ start without them.
 A `render.yaml` Blueprint at the repo root defines two free services:
 the backend (`blood-coord-api`, Docker Web Service) and the frontend
 (`blood-coord`, Static Site that proxies `/api/*` to the backend so
-auth/CSRF cookies stay first-party).
+auth and CSRF cookies stay first-party).
 
 1. In the Render Dashboard, choose **New → Blueprint** and connect this
    repository. Render reads `render.yaml` and creates both services
    from the `main` branch.
 2. Fill in the prompted environment variables on the backend service:
-   - `DATABASE_URL` — Supabase direct connection string
-     (`postgresql://...?sslmode=require`)
-   - `SMTP_USERNAME` / `SMTP_FROM` — the Gmail address that sends OTP
-     codes
-   - `SMTP_PASSWORD` — a Gmail **App Password** (16 characters, needs
-     2-Step Verification), not the account password
+   - `DATABASE_URL` — Supabase **Session pooler** connection string
+     (port 5432, `?sslmode=require`). The direct connection is
+     IPv6-only and unreachable from Render.
+   - `BREVO_API_KEY` — a Brevo **API key** (not the SMTP key)
+   - `BREVO_SENDER_EMAIL` — a sender verified in Brevo
    - `SECRET_KEY` and `REFRESH_SECRET_KEY` are generated by Render.
 3. Deploy. The frontend is served at
-   `https://blood-coord.onrender.com` and the API health check at
-   `https://blood-coord-api.onrender.com/health`. If either service
-   name was taken and Render assigned a different URL, update
-   `CORS_ORIGINS` and the `/api/*` rewrite destination in
-   `render.yaml` to match.
+   https://blood-coord.onrender.com and the API health check at
+   https://blood-coord-api.onrender.com/health.
 
-Free-tier notes: the backend sleeps after inactivity, so the first
-request after a quiet period can take about a minute. Render's 750
-free instance-hours per month are shared across the whole workspace,
-so keep this service asleep when idle rather than pinging it awake.
+> **Why Brevo?** Render's free web services block outbound SMTP ports
+> (25, 465, 587), so Gmail SMTP cannot send from production. Brevo's
+> HTTPS API runs over port 443 and works on the free tier.
 
-## Branch model
+Free-tier note: the backend sleeps after inactivity, so the first
+request after a quiet period can take about a minute.
 
-`main` is the production branch and `dev` is where new work happens. Changes
-are made on `dev` (or a short-lived branch from it) and merged into `main`
-through a pull request once CI is green. CI runs the backend test suite and
-the frontend production build on every push and pull request to `dev` and
-`main`.
+## Branch Model
+
+`main` is the production branch and `dev` is where new work happens.
+Changes are made on `dev` and merged into `main` through a pull request
+once CI is green. CI runs the backend test suite and the frontend
+production build on every push and pull request to `dev` and `main`.
 
 ## Authors
 
