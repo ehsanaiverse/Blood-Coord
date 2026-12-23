@@ -7,7 +7,7 @@ from app.core.database import get_db
 from app.dependencies import get_current_requester
 from app.models.notification import Notification
 from app.models.requester import Requester
-from app.schemas.requester import RequesterOut
+from app.schemas.requester import RequesterMeOut
 
 from sqlalchemy.orm import Session
 
@@ -19,12 +19,12 @@ class RequesterUpdate(BaseModel):
     address: str | None = Field(None, max_length=500)
 
 
-@router.get("/me", response_model=RequesterOut)
+@router.get("/me", response_model=RequesterMeOut)
 def read_my_profile(current_requester: Requester = Depends(get_current_requester)):
     return current_requester
 
 
-@router.patch("/me", response_model=RequesterOut)
+@router.patch("/me", response_model=RequesterMeOut)
 def update_my_profile(
     payload: RequesterUpdate,
     current_requester: Requester = Depends(get_current_requester),

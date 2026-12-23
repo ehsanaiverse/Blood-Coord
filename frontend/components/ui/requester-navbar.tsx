@@ -1,9 +1,9 @@
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "@/components/auth/auth-context";
+import { useChatWebSocket } from "@/components/chat/ws-context";
 import { useEffect, useState, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { Drop, List, X, Bell, UserCircle } from "@phosphor-icons/react";
-import { getToken } from "@/lib/auth-client";
 import { api } from "@/lib/api";
 import type { Notification } from "@/types";
 
@@ -15,6 +15,7 @@ const navLinks = [
 
 export function RequesterNavbar() {
   const { user, logout } = useAuth();
+  const { unreadMessages } = useChatWebSocket();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
@@ -27,24 +28,25 @@ export function RequesterNavbar() {
   const requester = user && "address" in user && !("blood_group" in user) ? user : null;
 
   const fetchUnreadCount = () => {
-    const token = getToken("requester");
-    if (!token) return;
-    api.get<{ count: number }>("/requesters/me/notifications/unread-count", token)
+    if (!requester) return;
+    api.get<{ count: number }>("/requesters/me/notifications/unread-count")
       .then((data) => setUnreadCount(data.count ?? 0))
       .catch(() => {});
   };
 
   const fetchNotifications = () => {
-    const token = getToken("requester");
-    if (!token) return;
-    api.get<Notification[]>("/requesters/me/notifications", token)
-      .then((data) => setNotifications(data))
+    if (!requester) return;
+    api.get<Notification[]>("/requesters/me/notifications")
+      .then((data) => setNotifications(Array.isArray(data) ? data : []))
       .catch(() => {});
   };
 
   useEffect(() => {
+    if (!requester) return;
     fetchUnreadCount();
-  }, [pathname]);
+    const interval = window.setInterval(fetchUnreadCount, 15000);
+    return () => window.clearInterval(interval);
+  }, [pathname, requester]);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -67,10 +69,8 @@ export function RequesterNavbar() {
   };
 
   const markAsRead = async (id: number) => {
-    const token = getToken("requester");
-    if (!token) return;
     try {
-      await api.patch(`/requesters/me/notifications/${id}/read`, {}, token);
+      await api.patch(`/requesters/me/notifications/${id}/read`, {});
       setNotifications((prev) =>
         prev.map((n) => (n.id === id ? { ...n, is_read: true } : n))
       );
@@ -79,10 +79,8 @@ export function RequesterNavbar() {
   };
 
   const markAllAsRead = async () => {
-    const token = getToken("requester");
-    if (!token) return;
     try {
-      await api.post("/requesters/me/notifications/read-all", {}, token);
+      await api.post("/requesters/me/notifications/read-all", {});
       setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
       setUnreadCount(0);
     } catch {}
@@ -121,17 +119,23 @@ export function RequesterNavbar() {
         <nav className="hidden items-center gap-1 md:flex" aria-label="Dashboard">
           {navLinks.map((link) => {
             const isActive = pathname === link.href;
+            const isMessages = link.href === "/dashboard/requester/chats";
             return (
               <Link
                 key={link.href}
                 to={link.href}
-                className={`rounded-full px-4 py-2 text-sm font-medium transition-colors ${
+                className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-colors ${
                   isActive
                     ? "border-b-2 border-blood-500 bg-bone-50/15 text-bone-50"
                     : "text-bone-200 hover:bg-bone-50/10 hover:text-bone-50"
                 }`}
               >
-                {link.label}
+                <span>{link.label}</span>
+                {isMessages && unreadMessages > 0 && (
+                  <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-blood-500 px-1.5 text-[11px] font-bold tabular-nums text-white">
+                    {unreadMessages > 99 ? "99+" : unreadMessages}
+                  </span>
+                )}
               </Link>
             );
           })}
@@ -303,18 +307,24 @@ export function RequesterNavbar() {
             <div className="container-shell flex flex-col gap-1 py-4">
               {navLinks.map((link) => {
                 const isActive = pathname === link.href;
+                const isMessages = link.href === "/dashboard/requester/chats";
                 return (
                   <Link
                     key={link.href}
                     to={link.href}
                     onClick={() => setOpen(false)}
-                    className={`rounded-xl px-3 py-3 text-base font-medium ${
+                    className={`flex items-center justify-between rounded-xl px-3 py-3 text-base font-medium ${
                       isActive
                         ? "border-b-2 border-blood-500 bg-bone-50/15 text-bone-50"
                         : "text-bone-200 hover:bg-bone-50/10"
                     }`}
                   >
-                    {link.label}
+                    <span>{link.label}</span>
+                    {isMessages && unreadMessages > 0 && (
+                      <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-blood-500 px-1.5 text-[11px] font-bold tabular-nums text-white">
+                        {unreadMessages > 99 ? "99+" : unreadMessages}
+                      </span>
+                    )}
                   </Link>
                 );
               })}

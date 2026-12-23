@@ -1,6 +1,7 @@
 import { lazy, Suspense, Component, type ReactNode } from "react";
 import { Routes, Route, Navigate, useLocation, Outlet } from "react-router-dom";
 import { AuthProvider, useAuth } from "../components/auth/auth-context";
+import { ChatWebSocketProvider } from "../components/chat/ws-context";
 import { HealthPoller } from "../components/ui/health-poller";
 import { Footer } from "../components/sections/footer";
 
@@ -13,14 +14,14 @@ const ForgotPasswordPage = lazy(() => import("./pages/forgot-password-page"));
 const DonorDashboardPage = lazy(() => import("./pages/donor-dashboard-page"));
 const DonorProfilePage = lazy(() => import("./pages/donor-profile-page"));
 const DonorRequestsPage = lazy(() => import("./pages/donor-requests-page"));
+const DonorNotificationsPage = lazy(() => import("./pages/donor-notifications-page"));
 const DonorHistoryPage = lazy(() => import("./pages/donor-history-page"));
 const DonorChatsPage = lazy(() => import("./pages/donor-chats-page"));
 const RequesterDashboardPage = lazy(() => import("./pages/requester-dashboard-page"));
 const RequesterProfilePage = lazy(() => import("./pages/requester-profile-page"));
 const RequesterRequestsPage = lazy(() => import("./pages/requester-requests-page"));
 const RequesterChatsPage = lazy(() => import("./pages/requester-chats-page"));
-const SearchPage = lazy(() => import("./pages/search-page"));
-const VerifyPhonePage = lazy(() => import("./pages/verify-phone-page"));
+const VerifyEmailPage = lazy(() => import("./pages/verify-email-page"));
 const ChatPage = lazy(() => import("./pages/chat-page"));
 
 function ProtectedRoute({ allowedRole }: { allowedRole: "donor" | "requester" }) {
@@ -95,7 +96,7 @@ function DashboardRedirect() {
   return <Navigate to="/dashboard/donor" replace />;
 }
 
-const HIDE_FOOTER_PATHS = ["/chat", "/login", "/signup", "/forgot-password", "/dashboard"];
+const HIDE_FOOTER_PATHS = ["/chat", "/login", "/signup", "/verify-email", "/forgot-password", "/dashboard"];
 
 export function App() {
   const { pathname } = useLocation();
@@ -103,6 +104,7 @@ export function App() {
 
   return (
     <AuthProvider>
+      <ChatWebSocketProvider>
       <ErrorBoundary>
         <Suspense fallback={<PageLoader />}>
           <Routes>
@@ -113,13 +115,14 @@ export function App() {
             <Route path="/signup" element={<SignupPage />} />
             <Route path="/signup-donor" element={<Navigate to="/signup?role=donor" replace />} />
             <Route path="/signup-requester" element={<Navigate to="/signup?role=requester" replace />} />
-            <Route path="/verify-phone" element={<VerifyPhonePage />} />
+            <Route path="/verify-email" element={<VerifyEmailPage />} />
 
             <Route path="/dashboard" element={<DashboardRedirect />} />
             <Route path="/dashboard/donor" element={<ProtectedRoute allowedRole="donor" />}>
               <Route index element={<DonorDashboardPage />} />
               <Route path="profile" element={<DonorProfilePage />} />
               <Route path="requests" element={<DonorRequestsPage />} />
+              <Route path="notifications" element={<DonorNotificationsPage />} />
               <Route path="history" element={<DonorHistoryPage />} />
               <Route path="chats" element={<DonorChatsPage />} />
             </Route>
@@ -130,9 +133,6 @@ export function App() {
               <Route path="chats" element={<RequesterChatsPage />} />
             </Route>
 
-            <Route path="/search" element={
-              <AuthRequired><SearchPage /></AuthRequired>
-            } />
             <Route path="/chat/:chatId" element={
               <AuthRequired><ChatPage /></AuthRequired>
             } />
@@ -143,6 +143,7 @@ export function App() {
         </Suspense>
       </ErrorBoundary>
       <HealthPoller />
+      </ChatWebSocketProvider>
     </AuthProvider>
   );
 }

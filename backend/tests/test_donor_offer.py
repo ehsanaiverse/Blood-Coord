@@ -1,7 +1,7 @@
 from fastapi.testclient import TestClient
 
 from app.main import app
-from tests.conftest import post_form, post_json, unique_phone
+from tests.conftest import post_form, post_json, unique_email
 from tests.test_auth_flow import PASSWORD, donor_payload, latest_code, requester_payload
 
 
@@ -10,14 +10,14 @@ def logged_in_client(role: str, blood_group: str = "O+") -> TestClient:
     base = "/api/v1/auth" if role == "donor" else "/api/v1/requester-auth"
     c = TestClient(app)
     c.get("/health")
-    phone = unique_phone()
-    payload = donor_payload(phone) if role == "donor" else requester_payload(phone)
+    email = unique_email()
+    payload = donor_payload(email) if role == "donor" else requester_payload(email)
     if role == "donor":
         payload["blood_group"] = blood_group
     assert post_json(c, f"{base}/signup", payload).status_code == 201
-    code = latest_code(phone, role=role)
-    assert post_json(c, f"{base}/verify-phone", {"phone_number": phone, "code": code}).status_code == 200
-    assert post_form(c, f"{base}/login", {"username": phone, "password": PASSWORD}).status_code == 200
+    code = latest_code(email, role=role)
+    assert post_json(c, f"{base}/verify-email", {"email": email, "code": code}).status_code == 200
+    assert post_form(c, f"{base}/login", {"username": email, "password": PASSWORD}).status_code == 200
     return c
 
 

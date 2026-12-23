@@ -10,6 +10,7 @@ interface ConfirmModalProps {
   onConfirm: () => void;
   onCancel: () => void;
   danger?: boolean;
+  disabled?: boolean;
 }
 
 export function ConfirmModal({
@@ -21,6 +22,7 @@ export function ConfirmModal({
   onConfirm,
   onCancel,
   danger = false,
+  disabled = false,
 }: ConfirmModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -66,7 +68,8 @@ export function ConfirmModal({
           </button>
           <button
             onClick={onConfirm}
-            className={`px-4 py-2 text-sm font-medium text-white rounded-xl transition ${
+            disabled={disabled}
+            className={`px-4 py-2 text-sm font-medium text-white rounded-xl transition disabled:cursor-not-allowed disabled:opacity-60 ${
               danger
                 ? "bg-blood-600 hover:bg-blood-700"
                 : "bg-ink-800 hover:bg-ink-900"

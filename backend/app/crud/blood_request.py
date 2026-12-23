@@ -69,6 +69,4 @@ def update_request_status(db: Session, blood_request, new_status: str):
             f"Allowed: {allowed or '(no transitions)'}"
         )
     blood_request.status = new_status
-    db.commit()
-    db.refresh(blood_request)
     return blood_request

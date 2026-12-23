@@ -32,7 +32,6 @@ export class TimeoutError extends Error {
 
 type Options = Omit<RequestInit, "body"> & {
   body?: unknown;
-  token?: string | null;  // Kept for backward compatibility, ignored for cookie-based auth
 };
 
 function isFormEncoded(body: unknown): body is URLSearchParams {
@@ -43,9 +42,39 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+let inFlightRefresh: Promise<boolean> | null = null;
+
+async function tryRefreshSession(): Promise<boolean> {
+  if (typeof window === "undefined") return false;
+  const role = window.localStorage.getItem("bc_role");
+  if (role !== "donor" && role !== "requester") return false;
+  if (inFlightRefresh) return inFlightRefresh;
+
+  inFlightRefresh = (async () => {
+    try {
+      const csrf = await ensureCsrfToken();
+      const refreshPath =
+        role === "donor" ? "/api/v1/auth/refresh" : "/api/v1/requester-auth/refresh";
+      const res = await window.fetch(refreshPath, {
+        method: "POST",
+        credentials: "include",
+        headers: csrf ? { "X-CSRF-Token": csrf } : {},
+      });
+      return res.ok;
+    } catch {
+      return false;
+    } finally {
+      inFlightRefresh = null;
+    }
+  })();
+
+  return inFlightRefresh;
+}
+
 export async function apiRequest<T>(
   path: string,
-  { body, token, headers, signal, ...rest }: Options = {}
+  { body, headers, signal, ...rest }: Options = {},
+  hasRetriedAuth = false
 ): Promise<T> {
   const finalHeaders: Record<string, string> = {
     Accept: "application/json",
@@ -111,6 +140,13 @@ export async function apiRequest<T>(
       }
 
       if (!response.ok) {
+        if (response.status === 401 && !hasRetriedAuth) {
+          const refreshed = await tryRefreshSession();
+          if (refreshed) {
+            return apiRequest<T>(path, { body, headers, signal, ...rest }, true);
+          }
+        }
+
         let message = `Request failed with status ${response.status}`;
         try {
           const data = (await response.json()) as { detail?: string };
@@ -169,15 +205,15 @@ export async function apiRequest<T>(
 }
 
 export const api = {
-  get: <T>(path: string, token?: string | null, signal?: AbortSignal) =>
-    apiRequest<T>(path, { method: "GET", token, signal }),
+  get: <T>(path: string, signal?: AbortSignal) =>
+    apiRequest<T>(path, { method: "GET", signal }),
 
-  post: <T>(path: string, body?: unknown, token?: string | null, signal?: AbortSignal) =>
-    apiRequest<T>(path, { method: "POST", body, token, signal }),
+  post: <T>(path: string, body?: unknown, signal?: AbortSignal) =>
+    apiRequest<T>(path, { method: "POST", body, signal }),
 
-  patch: <T>(path: string, body?: unknown, token?: string | null, signal?: AbortSignal) =>
-    apiRequest<T>(path, { method: "PATCH", body, token, signal }),
+  patch: <T>(path: string, body?: unknown, signal?: AbortSignal) =>
+    apiRequest<T>(path, { method: "PATCH", body, signal }),
 
-  delete: <T>(path: string, token?: string | null, signal?: AbortSignal) =>
-    apiRequest<T>(path, { method: "DELETE", token, signal }),
+  delete: <T>(path: string, signal?: AbortSignal) =>
+    apiRequest<T>(path, { method: "DELETE", signal }),
 };

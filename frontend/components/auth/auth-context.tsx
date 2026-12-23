@@ -24,6 +24,8 @@ interface AuthContextValue {
   refresh: () => Promise<void>;
 }
 
+const TOKEN_REFRESH_INTERVAL_MS = 27 * 60 * 1000; // Refresh 3 mins before 30-min expiry
+
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -31,6 +33,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const abortRef = useRef<AbortController | null>(null);
+  const lastRefreshedAtRef = useRef<number>(Date.now());
+  const refreshingPromiseRef = useRef<Promise<void> | null>(null);
+
+  const silentRefreshToken = useCallback(async () => {
+    const currentRole = getRole();
+    if (!currentRole) return;
+    if (refreshingPromiseRef.current) return refreshingPromiseRef.current;
+
+    const promise = (async () => {
+      try {
+        if (currentRole === "donor") {
+          await authApi.refreshDonor();
+        } else {
+          await authApi.refreshRequester();
+        }
+        lastRefreshedAtRef.current = Date.now();
+      } catch {
+        // Keep current session state on transient network failure; 401 handler handles expired refresh tokens
+      } finally {
+        refreshingPromiseRef.current = null;
+      }
+    })();
+
+    refreshingPromiseRef.current = promise;
+    return promise;
+  }, []);
 
   const refresh = useCallback(async (signal?: AbortSignal) => {
     const currentRole = getRole();
@@ -52,6 +80,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const profile = await authApi.getRequesterMe();
         setUser(profile);
       }
+      lastRefreshedAtRef.current = Date.now();
       setRole(currentRole);
     } catch {
       if (!signal?.aborted) {
@@ -68,6 +97,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     refresh();
   }, [refresh]);
 
+  useEffect(() => {
+    if (!role || !user) return;
+
+    const checkAndRefresh = () => {
+      if (Date.now() - lastRefreshedAtRef.current >= TOKEN_REFRESH_INTERVAL_MS) {
+        void silentRefreshToken();
+      }
+    };
+
+    const intervalId = window.setInterval(() => {
+      void silentRefreshToken();
+    }, TOKEN_REFRESH_INTERVAL_MS);
+
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        checkAndRefresh();
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("focus", checkAndRefresh);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("focus", checkAndRefresh);
+    };
+  }, [role, user, silentRefreshToken]);
+
   const login = useCallback((newRole: Role) => {
     abortRef.current?.abort();
     const controller = new AbortController();
@@ -81,6 +139,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         } else {
           setUser(await authApi.getRequesterMe());
         }
+        lastRefreshedAtRef.current = Date.now();
         setRole(newRole);
       } catch {
         if (!controller.signal.aborted) {

@@ -1,11 +1,8 @@
-from datetime import datetime, timezone
-
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.dependencies import get_current_donor, get_current_requester
+from app.dependencies import get_current_donor, get_current_donor_or_requester, get_current_requester
 from app.crud.donor_request import (
     create_donor_request,
     get_donor_request_by_donor_and_blood_request,
@@ -21,7 +18,6 @@ from app.crud.chat import get_or_create_thread
 from app.services.matching import DONOR_CAN_SUPPLY
 from app.models.donor import Donor
 from app.models.donor_request import DonorRequest
-from app.models.blood_request import BloodRequest
 from app.models.requester import Requester
 from app.models.notification import Notification
 from app.schemas.donor_request import DonorRequestOut
@@ -43,6 +39,8 @@ def _to_out(dr) -> DonorRequestOut:
         urgency=dr.blood_request.urgency if dr.blood_request else "NORMAL",
         status=dr.status,
         requester_name=dr.requester.name if dr.requester else "",
+        donor_name=dr.donor.name if dr.donor else "",
+        donor_blood_group=dr.donor.blood_group if dr.donor else "",
         created_at=dr.created_at,
     )
 
@@ -50,33 +48,51 @@ def _to_out(dr) -> DonorRequestOut:
 @router.post("", response_model=DonorRequestOut, status_code=status.HTTP_201_CREATED)
 def send_request(
     blood_request_public_id: str,
-    donor_public_id: str,
-    current_requester: Requester = Depends(get_current_requester),
+    donor_public_id: str | None = None,
+    auth=Depends(get_current_donor_or_requester),
     db: Session = Depends(get_db),
 ):
+    role, user = auth
     blood_request = get_blood_request_by_public_id(db, blood_request_public_id)
     if not blood_request:
         raise HTTPException(status_code=404, detail="Blood request not found")
-    if blood_request.requester_id != current_requester.id:
-        raise HTTPException(status_code=403, detail="Not your blood request")
 
-    donor = get_donor_by_public_id(db, donor_public_id)
-    if not donor:
-        raise HTTPException(status_code=404, detail="Donor not found")
+    if role == "requester":
+        if blood_request.requester_id != user.id:
+            raise HTTPException(status_code=403, detail="Not your blood request")
+        if not donor_public_id:
+            raise HTTPException(status_code=400, detail="donor_public_id is required")
 
-    donor_request = create_donor_request(db, blood_request.id, current_requester.id, donor.id)
+        donor = get_donor_by_public_id(db, donor_public_id)
+        if not donor:
+            raise HTTPException(status_code=404, detail="Donor not found")
 
-    notif = Notification(
-        donor_id=donor.id,
-        title="New blood request",
-        message=f"{blood_request.hospital} needs {blood_request.units_needed} unit(s) of {blood_request.blood_type} blood",
-        type="request",
-        blood_request_id=blood_request.id,
-    )
-    db.add(notif)
-    db.commit()
+        donor_request = create_donor_request(db, blood_request.id, user.id, donor.id)
+        notif = Notification(
+            donor_id=donor.id,
+            title="New blood request",
+            message=f"{blood_request.hospital} needs {blood_request.units_needed} unit(s) of {blood_request.blood_type} blood",
+            type="request",
+            blood_request_id=blood_request.id,
+        )
+        db.add(notif)
+        db.commit()
+        return _to_out(donor_request)
 
-    return _to_out(donor_request)
+    if role == "donor":
+        donor_request = create_donor_request(db, blood_request.id, blood_request.requester_id, user.id)
+        notif = Notification(
+            requester_id=blood_request.requester_id,
+            title="Donor offered to donate",
+            message=f"{user.name} ({user.blood_group}) offered to donate for your request at {blood_request.hospital}",
+            type="request",
+            blood_request_id=blood_request.id,
+        )
+        db.add(notif)
+        db.commit()
+        return _to_out(donor_request)
+
+    raise HTTPException(status_code=403, detail="Invalid role")
 
 
 @router.post("/offer", response_model=DonorRequestOut, status_code=status.HTTP_201_CREATED)
@@ -243,48 +259,3 @@ def reject_request(
     db.commit()
 
     return _to_out(donor_request)
-
-
-@router.patch("/{donor_request_public_id}/complete", status_code=200)
-async def complete_donation(
-    donor_request_public_id: str,
-    db: Session = Depends(get_db),
-    current_donor: Donor = Depends(get_current_donor),
-):
-    """Mark a donation as completed and update last_donation_date."""
-    dr = db.query(DonorRequest).filter(DonorRequest.public_id == donor_request_public_id).first()
-    if not dr:
-        raise HTTPException(404, "Donor request not found")
-    if dr.donor_id != current_donor.id:
-        raise HTTPException(403, "Not authorized")
-    if dr.status != "ACCEPTED":
-        raise HTTPException(400, "Can only complete accepted requests")
-
-    # Check blood request is still PENDING before completing
-    br = db.query(BloodRequest).filter(BloodRequest.id == dr.blood_request_id).with_for_update().first()
-    if not br:
-        raise HTTPException(404, "Blood request not found")
-    if br.status != "PENDING":
-        raise HTTPException(400, "Blood request is already {} and cannot accept new donations".format(br.status.lower()))
-
-    dr.status = "COMPLETED"
-    dr.completed_at = datetime.now(timezone.utc)
-    current_donor.last_donation_date = datetime.now(timezone.utc)
-
-    # Atomic decrement using SQL to prevent race conditions
-    result = (
-        db.execute(
-            update(BloodRequest)
-            .where(BloodRequest.id == br.id, BloodRequest.units_needed > 0)
-            .values(units_needed=BloodRequest.units_needed - 1)
-        )
-    )
-    db.flush()
-
-    # Check if units_needed reached zero
-    if br.units_needed <= 0:
-        br.status = "FULFILLED"
-
-    db.commit()
-
-    return {"detail": "Donation completed"}

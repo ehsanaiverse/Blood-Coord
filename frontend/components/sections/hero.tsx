@@ -71,7 +71,7 @@ export function Hero() {
           variants={reduce ? undefined : fadeUp}
           className="mt-6 max-w-[54ch] text-pretty text-lg leading-relaxed text-bone-200/80"
         >
-          Connects verified donors with people who need them — matched by blood
+          Connects verified donors with people who need them matched by blood
           group, eligibility, and location. Fast.
         </motion.p>
 

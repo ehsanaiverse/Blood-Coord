@@ -11,14 +11,6 @@ import type {
 
 const ROLE_KEY = "bc_role";
 
-/** Thrown by login when the password is right but the email isn't verified yet. */
-export class EmailNotVerifiedError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "EmailNotVerifiedError";
-  }
-}
-
 type Role = "donor" | "requester";
 
 function isBrowser(): boolean {
@@ -56,9 +48,24 @@ export function clearTokens(): void {
   clearRole();
 }
 
+async function readError(res: Response, fallback: string): Promise<Error> {
+  try {
+    const body = await res.json() as { detail?: string | Array<{ msg?: string }> };
+    if (typeof body.detail === "string" && body.detail) {
+      return new Error(body.detail);
+    }
+    if (Array.isArray(body.detail) && body.detail.length) {
+      return new Error(body.detail.map((item) => item.msg).filter(Boolean).join("; "));
+    }
+  } catch {
+    // Response had no JSON body
+  }
+  return new Error(fallback);
+}
+
 function getCsrfToken(): string {
-  const match = document.cookie.match(/csrf_token=([^;]+)/);
-  return match ? match[1] : "";
+  const match = document.cookie.match(/(?:^|;\s*)csrf_token=([^;]+)/);
+  return match ? decodeURIComponent(match[1]) : "";
 }
 
 /**
@@ -84,12 +91,47 @@ export async function ensureCsrfToken(): Promise<string> {
 async function fetchWithCsrf(url: string, options: RequestInit = {}): Promise<Response> {
   const headers = new Headers(options.headers);
   if (options.method && !["GET", "HEAD", "OPTIONS", "TRACE"].includes(options.method.toUpperCase())) {
-    headers.set("X-CSRF-Token", await ensureCsrfToken());
+    const csrfToken = await ensureCsrfToken();
+    if (csrfToken) {
+      headers.set("X-CSRF-Token", csrfToken);
+    }
   }
   return window.fetch(url, { ...options, headers, credentials: "include" });
 }
 
 export const authApi = {
+  async resendOtp(role: "donor" | "requester", email: string): Promise<string> {
+    const path = role === "donor"
+      ? "/api/v1/auth/resend-otp"
+      : "/api/v1/requester-auth/resend-otp";
+    const res = await fetchWithCsrf(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email }),
+    });
+    if (!res.ok) {
+      throw await readError(res, "Failed to resend code.");
+    }
+    const data = await res.json() as { message: string };
+    return data.message;
+  },
+
+  async verifyEmail(role: "donor" | "requester", email: string, code: string): Promise<string> {
+    const path = role === "donor"
+      ? "/api/v1/auth/verify-email"
+      : "/api/v1/requester-auth/verify-email";
+    const res = await fetchWithCsrf(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, code }),
+    });
+    if (!res.ok) {
+      throw await readError(res, "Verification failed");
+    }
+    const data = await res.json() as { message: string };
+    return data.message;
+  },
+
   async signupDonor(data: DonorSignup): Promise<{ donor: DonorProfile; message: string }> {
     return fetchWithCsrf("/api/v1/auth/signup", {
       method: "POST",
@@ -98,18 +140,16 @@ export const authApi = {
     }).then(asJson<{ donor: DonorProfile; message: string }>);
   },
 
-  async loginDonor(phoneNumber: string, password: string): Promise<void> {
+  async loginDonor(email: string, password: string): Promise<void> {
     const body = new URLSearchParams();
-    body.append("username", phoneNumber);
+    body.append("username", email);
     body.append("password", password);
     const res = await fetchWithCsrf("/api/v1/auth/login", {
       method: "POST",
       body,
     });
     if (!res.ok) {
-      const message = await errorDetail(res, "Login failed");
-      if (res.status === 403) throw new EmailNotVerifiedError(message);
-      throw new Error(message);
+      throw await readError(res, "Login failed");
     }
     setRole("donor");
   },
@@ -122,7 +162,7 @@ export const authApi = {
   async refreshDonor(): Promise<void> {
     const res = await fetchWithCsrf("/api/v1/auth/refresh", { method: "POST" });
     if (!res.ok) {
-      throw new Error("Refresh failed");
+      throw await readError(res, "Refresh failed");
     }
   },
 
@@ -138,18 +178,16 @@ export const authApi = {
     }).then(asJson<{ requester: RequesterProfile; message: string }>);
   },
 
-  async loginRequester(phoneNumber: string, password: string): Promise<void> {
+  async loginRequester(email: string, password: string): Promise<void> {
     const body = new URLSearchParams();
-    body.append("username", phoneNumber);
+    body.append("username", email);
     body.append("password", password);
     const res = await fetchWithCsrf("/api/v1/requester-auth/login", {
       method: "POST",
       body,
     });
     if (!res.ok) {
-      const message = await errorDetail(res, "Login failed");
-      if (res.status === 403) throw new EmailNotVerifiedError(message);
-      throw new Error(message);
+      throw await readError(res, "Login failed");
     }
     setRole("requester");
   },
@@ -162,7 +200,7 @@ export const authApi = {
   async refreshRequester(): Promise<void> {
     const res = await fetchWithCsrf("/api/v1/requester-auth/refresh", { method: "POST" });
     if (!res.ok) {
-      throw new Error("Refresh failed");
+      throw await readError(res, "Refresh failed");
     }
   },
 
@@ -170,135 +208,93 @@ export const authApi = {
     return fetchAuth<RequesterProfile>("/api/v1/requesters/me");
   },
 
-  async verifyEmailCode(role: Role, phoneNumber: string, code: string): Promise<void> {
-    const path = role === "donor" ? "/api/v1/auth/verify-phone" : "/api/v1/requester-auth/verify-phone";
-    const res = await fetchWithCsrf(path, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone_number: phoneNumber, code }),
-    });
-    if (!res.ok) {
-      throw new Error(await errorDetail(res, "Verification failed"));
-    }
-  },
-
-  async resendEmailCode(role: Role, phoneNumber: string): Promise<string> {
-    const path = role === "donor" ? "/api/v1/auth/resend-code" : "/api/v1/requester-auth/resend-code";
-    const res = await fetchWithCsrf(path, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone_number: phoneNumber }),
-    });
-    if (!res.ok) {
-      throw new Error(await errorDetail(res, "Could not resend the code."));
-    }
-    return ((await res.json()) as { message: string }).message;
-  },
-
-  async forgotPasswordDonor(phoneNumber: string): Promise<string> {
+  async forgotPasswordDonor(email: string): Promise<string> {
     const res = await fetchWithCsrf("/api/v1/auth/forgot-password", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone_number: phoneNumber }),
+      body: JSON.stringify({ email }),
     });
     if (!res.ok) {
-      throw new Error(await errorDetail(res, "Could not send reset code."));
+      throw await readError(res, "Failed to send reset code.");
     }
     const data = await res.json() as { message: string };
     return data.message;
   },
 
-  async verifyResetCodeDonor(phoneNumber: string, code: string): Promise<string> {
+  async verifyResetCodeDonor(email: string, code: string): Promise<string> {
     const res = await fetchWithCsrf("/api/v1/auth/verify-reset-code", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone_number: phoneNumber, code }),
+      body: JSON.stringify({ email, code }),
     });
     if (!res.ok) {
-      const err = await res.json() as { detail?: string };
-      throw new Error(err.detail || "Invalid or expired code.");
+      throw await readError(res, "Invalid or expired code.");
     }
     const data = await res.json() as { message: string };
     return data.message;
   },
 
-  async resetPasswordDonor(phoneNumber: string, code: string, newPassword: string): Promise<string> {
+  async resetPasswordDonor(email: string, code: string, newPassword: string): Promise<string> {
     const res = await fetchWithCsrf("/api/v1/auth/reset-password", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone_number: phoneNumber, code, new_password: newPassword }),
+      body: JSON.stringify({ email, code, new_password: newPassword }),
     });
     if (!res.ok) {
-      const err = await res.json() as { detail?: string };
-      throw new Error(err.detail || "Failed to reset password.");
+      throw await readError(res, "Failed to reset password.");
     }
     const data = await res.json() as { message: string };
     return data.message;
   },
 
-  async forgotPasswordRequester(phoneNumber: string): Promise<string> {
+  async forgotPasswordRequester(email: string): Promise<string> {
     const res = await fetchWithCsrf("/api/v1/requester-auth/forgot-password", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone_number: phoneNumber }),
+      body: JSON.stringify({ email }),
     });
     if (!res.ok) {
-      throw new Error(await errorDetail(res, "Could not send reset code."));
+      throw await readError(res, "Failed to send reset code.");
     }
     const data = await res.json() as { message: string };
     return data.message;
   },
 
-  async verifyResetCodeRequester(phoneNumber: string, code: string): Promise<string> {
+  async verifyResetCodeRequester(email: string, code: string): Promise<string> {
     const res = await fetchWithCsrf("/api/v1/requester-auth/verify-reset-code", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone_number: phoneNumber, code }),
+      body: JSON.stringify({ email, code }),
     });
     if (!res.ok) {
-      const err = await res.json() as { detail?: string };
-      throw new Error(err.detail || "Invalid or expired code.");
+      throw await readError(res, "Invalid or expired code.");
     }
     const data = await res.json() as { message: string };
     return data.message;
   },
 
-  async resetPasswordRequester(phoneNumber: string, code: string, newPassword: string): Promise<string> {
+  async resetPasswordRequester(email: string, code: string, newPassword: string): Promise<string> {
     const res = await fetchWithCsrf("/api/v1/requester-auth/reset-password", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone_number: phoneNumber, code, new_password: newPassword }),
+      body: JSON.stringify({ email, code, new_password: newPassword }),
     });
     if (!res.ok) {
-      const err = await res.json() as { detail?: string };
-      throw new Error(err.detail || "Failed to reset password.");
+      throw await readError(res, "Failed to reset password.");
     }
     const data = await res.json() as { message: string };
     return data.message;
   },
 };
 
-async function errorDetail(res: Response, fallback: string): Promise<string> {
-  try {
-    const body = (await res.json()) as { detail?: unknown };
-    if (typeof body.detail === "string" && body.detail) return body.detail;
-  } catch {
-    // non-JSON error body
-  }
-  return fallback;
-}
-
 async function asJson<T>(res: Response): Promise<T> {
   if (!res.ok) {
-    throw new Error(await errorDetail(res, `Request failed with status ${res.status}`));
+    throw await readError(res, `Request failed with status ${res.status}`);
   }
   return res.json() as Promise<T>;
 }
 
 async function fetchAuth<T>(path: string): Promise<T> {
   const res = await fetchWithCsrf(path, { method: "GET" });
-  if (!res.ok) {
-    throw new Error(`Request failed with status ${res.status}`);
-  }
-  return res.json() as Promise<T>;
+  return asJson<T>(res);
 }

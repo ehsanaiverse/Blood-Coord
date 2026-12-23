@@ -36,3 +36,4 @@ class BloodRequestOut(BaseModel):
 
 class BloodRequestStatusUpdate(BaseModel):
     status: Literal["PENDING", "FULFILLED", "CLOSED"]
+    donor_public_id: Optional[str] = None

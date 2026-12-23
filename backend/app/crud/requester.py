@@ -7,12 +7,8 @@ from app.models.requester import Requester
 from app.schemas.requester import RequesterSignup
 
 
-def get_requester_by_phone(db: Session, phone_number: str) -> Requester | None:
-    return db.query(Requester).filter(Requester.phone_number == phone_number).first()
-
-
 def get_requester_by_email(db: Session, email: str) -> Requester | None:
-    return db.query(Requester).filter(Requester.email == email).first()
+    return db.query(Requester).filter(Requester.email == email.lower()).first()
 
 
 def get_requester_by_public_id(db: Session, public_id: str | uuid.UUID) -> Requester | None:
@@ -37,9 +33,7 @@ def get_requester_by_public_id(db: Session, public_id: str | uuid.UUID) -> Reque
 def create_requester(db: Session, requester_in: RequesterSignup) -> Requester:
     requester = Requester(
         name=requester_in.name,
-        phone_number=requester_in.phone_number,
-        email=requester_in.email,
-        email_verified=False,
+        email=requester_in.email.lower(),
         address=requester_in.address,
         hashed_password=hash_password(requester_in.password),
     )

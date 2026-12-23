@@ -9,7 +9,7 @@ const steps = [
   {
     step: "02",
     title: "We match you instantly",
-    body: "A new request is matched against eligible, available donors nearby — by blood-group compatibility first.",
+    body: "A new request is matched against eligible, available donors nearby by blood-group compatibility first.",
   },
   {
     step: "03",
