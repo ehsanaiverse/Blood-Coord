@@ -111,7 +111,16 @@ async def _broadcast_thread_message(thread: ChatThread, message: Message) -> Non
 
 
 def _authenticate_websocket(websocket: WebSocket, db: Session):
-    token = websocket.cookies.get("access_token") or websocket.query_params.get("token")
+    # Role cookies coexist; the client says which role this socket is for.
+    role_hint = websocket.query_params.get("role")
+    token = None
+    if role_hint in ("donor", "requester"):
+        token = websocket.cookies.get(f"{role_hint}_access_token")
+    token = (token
+             or websocket.cookies.get("donor_access_token")
+             or websocket.cookies.get("requester_access_token")
+             or websocket.cookies.get("access_token")
+             or websocket.query_params.get("token"))
     if not token:
         return None
     payload = decode_access_token(token)

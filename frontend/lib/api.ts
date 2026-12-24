@@ -92,6 +92,13 @@ export async function apiRequest<T>(
     }
   }
 
+  // Tell the backend which role session this call acts as; donor and
+  // requester cookies can coexist in one browser.
+  const activeRole = typeof window !== "undefined" ? window.localStorage.getItem("bc_role") : null;
+  if (activeRole === "donor" || activeRole === "requester") {
+    finalHeaders["X-Role"] = activeRole;
+  }
+
   const method = rest.method ?? "GET";
   if (method !== "GET") {
     finalHeaders["X-Requested-With"] = "XMLHttpRequest";

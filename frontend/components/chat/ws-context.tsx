@@ -128,7 +128,7 @@ export function ChatWebSocketProvider({ children }: { children: ReactNode }) {
     function connect() {
       if (cancelled) return;
       const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-      const wsUrl = `${protocol}//${window.location.host}/api/v1/chat/ws`;
+      const wsUrl = `${protocol}//${window.location.host}/api/v1/chat/ws?role=${role}`;
       const socket = new WebSocket(wsUrl);
       wsRef.current = socket;
 

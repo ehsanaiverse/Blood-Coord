@@ -127,17 +127,17 @@ def _limit_code_attempts(email: str) -> None:
 
 
 def _set_auth_cookies(response: Response, access_token: str, refresh_token: str) -> None:
-    response.set_cookie("access_token", access_token, httponly=True, secure=settings.COOKIE_SECURE,
+    response.set_cookie("requester_access_token", access_token, httponly=True, secure=settings.COOKIE_SECURE,
                         samesite="lax", max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
                         domain=settings.COOKIE_DOMAIN)
-    response.set_cookie("refresh_token", refresh_token, httponly=True, secure=settings.COOKIE_SECURE,
+    response.set_cookie("requester_refresh_token", refresh_token, httponly=True, secure=settings.COOKIE_SECURE,
                         samesite="lax", max_age=settings.REFRESH_TOKEN_EXPIRE_MINUTES * 60,
                         domain=settings.COOKIE_DOMAIN, path="/api/v1/requester-auth/refresh")
 
 
 def _clear_auth_cookies(response: Response) -> None:
-    response.delete_cookie("access_token", domain=settings.COOKIE_DOMAIN)
-    response.delete_cookie("refresh_token", domain=settings.COOKIE_DOMAIN, path="/api/v1/requester-auth/refresh")
+    response.delete_cookie("requester_access_token", domain=settings.COOKIE_DOMAIN)
+    response.delete_cookie("requester_refresh_token", domain=settings.COOKIE_DOMAIN, path="/api/v1/requester-auth/refresh")
 
 
 @router.post("/signup", response_model=RequesterSignupResponse, status_code=201)
@@ -192,7 +192,7 @@ def login(request: Request, response: Response, form_data: OAuth2PasswordRequest
 
 @router.post("/refresh")
 def refresh_token(request: Request, response: Response, db: Session = Depends(get_db)):
-    refresh = request.cookies.get("refresh_token")
+    refresh = request.cookies.get("requester_refresh_token")
     if not refresh:
         raise HTTPException(status_code=401, detail="Refresh token not found")
     payload = decode_refresh_token(refresh)
@@ -212,7 +212,7 @@ def refresh_token(request: Request, response: Response, db: Session = Depends(ge
 
 @router.post("/logout")
 def logout(request: Request, response: Response):
-    refresh = request.cookies.get("refresh_token")
+    refresh = request.cookies.get("requester_refresh_token")
     if refresh:
         blacklist_token(refresh)
     _clear_auth_cookies(response)
@@ -359,7 +359,7 @@ def confirm_account_deletion(
 
     delete_requester_account(db, current_requester)
 
-    refresh = request.cookies.get("refresh_token")
+    refresh = request.cookies.get("requester_refresh_token")
     if refresh:
         blacklist_token(refresh)
     _clear_auth_cookies(response)
