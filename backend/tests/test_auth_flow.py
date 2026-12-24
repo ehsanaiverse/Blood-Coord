@@ -181,6 +181,8 @@ def test_forgot_password_sends_code_by_email_not_in_response(client, monkeypatch
 
 
 def test_duplicate_email_rejected(client):
+    # Unverified duplicate resumes signup with a fresh code (see
+    # test_duplicate_signup.py); it must not create a second account.
     email = unique_email()
     first = post_json(
         client, "/api/v1/auth/signup", donor_payload(email)
@@ -189,7 +191,8 @@ def test_duplicate_email_rejected(client):
     second = post_json(
         client, "/api/v1/auth/signup", donor_payload(email.upper())
     )
-    assert second.status_code == 400, second.text
+    assert second.status_code == 201, second.text
+    assert "new verification code" in second.json()["message"]
 
 
 def test_invalid_email_rejected(client):

@@ -144,11 +144,18 @@ def _clear_auth_cookies(response: Response) -> None:
 def signup_requester(request: Request, requester_in: RequesterSignup, db: Session = Depends(get_db)):
     email = requester_in.email.strip().lower()
     _check_otp_rate_limit(request, email)
-    if get_requester_by_email(db, email):
+    existing = get_requester_by_email(db, email)
+    if existing and existing.email_verified:
         raise HTTPException(
-            status_code=400,
-            detail="Unable to complete registration. Please check your details and try again.",
+            status_code=409,
+            detail="An account with this email already exists. Please sign in.",
         )
+    if existing:
+        # Resume an unverified signup: fresh code, stored details untouched.
+        code = _generate_code()
+        _store_code(db, email, code, "signup")
+        _send_code(email, code, "signup")
+        return {"requester": existing, "message": "A new verification code has been sent to your email."}
     requester = create_requester(db, requester_in)
     code = _generate_code()
     _store_code(db, email, code, "signup")
