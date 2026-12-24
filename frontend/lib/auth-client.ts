@@ -102,8 +102,8 @@ async function fetchWithCsrf(url: string, options: RequestInit = {}): Promise<Re
 export const authApi = {
   async resendOtp(role: "donor" | "requester", email: string): Promise<string> {
     const path = role === "donor"
-      ? "/api/v1/auth/resend-otp"
-      : "/api/v1/requester-auth/resend-otp";
+      ? "/api/v1/auth/resend-code"
+      : "/api/v1/requester-auth/resend-code";
     const res = await fetchWithCsrf(path, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
