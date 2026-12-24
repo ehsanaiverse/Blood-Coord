@@ -57,6 +57,9 @@ export default function RequesterRequestsPage() {
   const [fulfilling, setFulfilling] = useState(false);
   const [fulfillError, setFulfillError] = useState<string | null>(null);
   const [resendTarget, setResendTarget] = useState<BloodRequest | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<BloodRequest | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
 
   const loadData = useCallback(async (signal?: AbortSignal) => {
     setRequestsLoading(true);
@@ -129,13 +132,18 @@ export default function RequesterRequestsPage() {
     }
   }
 
-  async function handleCancelRequest(req: BloodRequest) {
-    if (!window.confirm("Cancel this blood request? Donors will no longer see it.")) return;
+  async function handleConfirmCancel() {
+    if (!cancelTarget) return;
+    setCancelling(true);
+    setCancelError(null);
     try {
-      await requestsApi.updateStatus(req.public_id, "CLOSED");
+      await requestsApi.updateStatus(cancelTarget.public_id, "CLOSED");
+      setCancelTarget(null);
       setRefreshKey((k) => k + 1);
     } catch {
-      window.alert("Could not cancel the request. Please try again.");
+      setCancelError("Could not cancel the request. Please try again.");
+    } finally {
+      setCancelling(false);
     }
   }
 
@@ -213,7 +221,7 @@ export default function RequesterRequestsPage() {
                   setFulfillTarget(req);
                 }}
                 onResend={(req) => setResendTarget(req)}
-                onCancelRequest={handleCancelRequest}
+                onCancelRequest={(req) => { setCancelError(null); setCancelTarget(req); }}
               />
 
               {/* Donor Responses / Connection Status */}
@@ -258,6 +266,36 @@ export default function RequesterRequestsPage() {
           setFulfillError(null);
         }}
       />
+
+      {cancelTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink-950/60 p-4" role="dialog" aria-modal="true" aria-label="Cancel blood request">
+          <div className="w-full max-w-sm rounded-2xl bg-bone-50 p-6 shadow-xl">
+            <h2 className="font-display text-lg font-semibold text-ink-950">Cancel this blood request?</h2>
+            <p className="mt-2 text-sm leading-relaxed text-ink-600">
+              {cancelTarget.blood_type} request at {cancelTarget.hospital} will be closed and donors will no longer see it.
+            </p>
+            {cancelError && <p className="mt-3 text-sm font-medium text-blood-700">{cancelError}</p>}
+            <div className="mt-5 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setCancelTarget(null)}
+                disabled={cancelling}
+                className="flex-1 rounded-full border border-ink-900/15 px-4 py-2.5 text-sm font-semibold text-ink-700 transition-colors hover:bg-bone-100 disabled:opacity-60"
+              >
+                Keep request
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmCancel}
+                disabled={cancelling}
+                className="flex-1 rounded-full bg-blood-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blood-500 disabled:opacity-60"
+              >
+                {cancelling ? "Cancelling…" : "Cancel request"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {resendTarget && (
         <DonorSelectionModal
