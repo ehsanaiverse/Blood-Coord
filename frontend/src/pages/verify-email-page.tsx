@@ -51,21 +51,10 @@ export default function VerifyEmailPage() {
       }
       await authApi.verifyEmail(role, email, code);
 
-      // Auto-login using the password kept from signup in this tab
-      const password = sessionStorage.getItem("bc_signup_password");
-      sessionStorage.removeItem("bc_signup_password");
-
-      if (password) {
-        if (role === "donor") {
-          await authApi.loginDonor(email, password);
-        } else {
-          await authApi.loginRequester(email, password);
-        }
-        login(role);
-        navigate(role === "donor" ? "/dashboard/donor" : "/dashboard/requester");
-      } else {
-        navigate(`/login?role=${role}&verified=1`);
-      }
+      // The backend starts the session on verification, so no password
+      // ever needs to be kept in browser storage.
+      login(role);
+      navigate(role === "donor" ? "/dashboard/donor" : "/dashboard/requester");
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Verification failed");
     } finally {

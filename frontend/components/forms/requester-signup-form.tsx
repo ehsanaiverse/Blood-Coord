@@ -58,7 +58,6 @@ export function RequesterSignupForm() {
 
     try {
       await authApi.signupRequester(payload);
-      sessionStorage.setItem("bc_signup_password", payload.password);
       navigate(`/verify-email?role=requester&email=${encodeURIComponent(payload.email)}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");

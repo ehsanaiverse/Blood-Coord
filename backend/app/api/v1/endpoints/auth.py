@@ -235,12 +235,13 @@ def logout(request: Request, response: Response):
 def forgot_password(req: EmailRequest, request: Request, db: Session = Depends(get_db)):
     email = req.email.strip().lower()
     _check_otp_rate_limit(request, email)
-    if not get_donor_by_email(db, email):
-        raise HTTPException(status_code=404, detail="No account found with this email.")
-    code = _generate_code()
-    _store_code(db, email, code, "reset")
-    _send_code(email, code, "reset")
-    return {"message": "A verification code has been sent to your email."}
+    # Identical response whether or not the account exists, so this
+    # endpoint cannot be used to enumerate registered emails.
+    if get_donor_by_email(db, email):
+        code = _generate_code()
+        _store_code(db, email, code, "reset")
+        _send_code(email, code, "reset")
+    return {"message": "If an account exists for this email, a verification code has been sent."}
 
 
 @router.post("/resend-otp")
@@ -303,7 +304,7 @@ def reset_password(req: ResetPasswordRequest, request: Request, db: Session = De
 
 
 @router.post("/verify-email")
-def verify_email(payload: VerifyCodeRequest, db: Session = Depends(get_db)):
+def verify_email(payload: VerifyCodeRequest, response: Response, db: Session = Depends(get_db)):
     email = payload.email.strip().lower()
     _limit_code_attempts(email)
     donor = get_donor_by_email(db, email)
@@ -313,6 +314,10 @@ def verify_email(payload: VerifyCodeRequest, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="Invalid or expired verification code.")
     donor.email_verified = True
     db.commit()
+    # Start the session here so the frontend never needs to keep the
+    # signup password in browser storage for an auto-login.
+    token_data = {"sub": str(donor.public_id), "role": "donor"}
+    _set_auth_cookies(response, create_access_token(data=token_data), create_refresh_token(data=token_data))
     return {"message": "Email verified successfully."}
 
 
