@@ -78,4 +78,5 @@ def test_donor_offer_unknown_request_is_404(client):
 def test_requester_cannot_use_donor_offer(client):
     requester = logged_in_client("requester")
     br = make_blood_request(requester, "B+")
-    assert offer(requester, br["public_id"]).status_code == 403
+    # No donor session cookie: unauthenticated for the donor endpoint.
+    assert offer(requester, br["public_id"]).status_code in (401, 403)

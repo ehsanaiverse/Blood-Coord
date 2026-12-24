@@ -35,9 +35,17 @@ class DonorUpdate(BaseModel):
 
 
 def _donor_me_out(db: Session, donor: Donor) -> DonorMeOut:
-    """Profile response with last_donation_date derived from donation history."""
+    """Profile response with last_donation_date derived from donation history.
+
+    eligible_status reflects the 120-day cooldown too, matching what the
+    matching engine allows, so the dashboard never calls a donor on
+    cooldown eligible.
+    """
+    from app.services.matching import donors_on_cooldown
+
     out = DonorMeOut.model_validate(donor)
     out.last_donation_date = get_last_donation_date(db, donor.id)
+    out.eligible_status = bool(donor.eligible_status) and donor.id not in donors_on_cooldown(db)
     return out
 
 
