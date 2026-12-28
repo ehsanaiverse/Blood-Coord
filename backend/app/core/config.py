@@ -39,8 +39,19 @@ class Settings(BaseSettings):
     SMTP_USE_TLS: bool = True
     SMTP_USE_SSL: bool = False
     BREVO_API_KEY: str = ""
+    BREVO_SENDER_EMAIL: str = ""
+    BREVO_SENDER_NAME: str = "BloodCoord"
     RESEND_API_KEY: str = ""
     EMAIL_LOG_TO_TERMINAL: bool = True
+    # SMS delivery (alternative channel, not used for OTP by default):
+    # "console" logs the message, "sendpk" / "twilio" send real SMS.
+    SMS_PROVIDER: str = "console"
+    SENDPK_API_KEY: str = ""
+    SENDPK_SENDER_ID: str = "8584"
+    SENDPK_TEMPLATE_ID: str = ""
+    TWILIO_ACCOUNT_SID: str = ""
+    TWILIO_AUTH_TOKEN: str = ""
+    TWILIO_FROM_NUMBER: str = ""
     UPSTASH_REDIS_REST_URL: str = ""
     UPSTASH_REDIS_REST_TOKEN: str = ""
 

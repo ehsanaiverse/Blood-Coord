@@ -283,8 +283,8 @@ def resend_code(req: EmailRequest, request: Request, db: Session = Depends(get_d
     The response is identical whether or not the account exists or is already
     verified, so it cannot be used to enumerate accounts.
     """
-    email = req.email
-    _check_otp_rate_limit(request, email)
+    email = req.email.strip().lower()
+    _check_otp_rate_limit(email)
     check_rate_limit(f"resend:donor:{email}")
     donor = get_donor_by_email(db, email)
     if donor is not None and not donor.email_verified:

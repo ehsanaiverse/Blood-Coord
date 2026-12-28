@@ -551,7 +551,7 @@ CHECK: exactly one recipient (`donor_id` or `requester_id`) must be set.
 | code | string | no | 6-digit code |
 | purpose | string | no | `signup` or `reset` |
 | role | string | no | CHECK: donor, requester |
-| expires_at | datetime | no | 10 minutes after creation |
+| expires_at | datetime | no | 2 minutes after creation |
 | used | boolean | no | false; set true on successful verification |
 | created_at | datetime | no | |
 

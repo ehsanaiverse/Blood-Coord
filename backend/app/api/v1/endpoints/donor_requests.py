@@ -21,6 +21,7 @@ from app.models.donor_request import DonorRequest
 from app.models.requester import Requester
 from app.models.notification import Notification
 from app.rate_limit import check_rate_limit
+from app.services.matching import DONOR_CAN_SUPPLY
 from app.schemas.donor_request import DonorRequestOut
 
 router = APIRouter(prefix="/donor-requests", tags=["donor-requests"])

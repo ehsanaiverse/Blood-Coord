@@ -76,9 +76,15 @@ def requester_payload(email: str, password: str) -> dict:
 class CrossRolePasswordTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls._original_middleware = main_module.app.user_middleware
         main_module.app.user_middleware = [
             m for m in main_module.app.user_middleware if "CSRF" not in str(m.cls)
         ]
+        main_module.app.middleware_stack = main_module.app.build_middleware_stack()
+
+    @classmethod
+    def tearDownClass(cls):
+        main_module.app.user_middleware = cls._original_middleware
         main_module.app.middleware_stack = main_module.app.build_middleware_stack()
 
     def setUp(self):
@@ -341,9 +347,15 @@ class CrossRolePasswordTests(unittest.TestCase):
 class EmailRateLimitTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls._original_middleware = main_module.app.user_middleware
         main_module.app.user_middleware = [
             m for m in main_module.app.user_middleware if "CSRF" not in str(m.cls)
         ]
+        main_module.app.middleware_stack = main_module.app.build_middleware_stack()
+
+    @classmethod
+    def tearDownClass(cls):
+        main_module.app.user_middleware = cls._original_middleware
         main_module.app.middleware_stack = main_module.app.build_middleware_stack()
 
     def setUp(self):

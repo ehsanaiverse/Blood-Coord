@@ -68,6 +68,11 @@ class DonationHistoryTests(unittest.TestCase):
         ]
         main_module.app.middleware_stack = main_module.app.build_middleware_stack()
 
+    @classmethod
+    def tearDownClass(cls):
+        main_module.app.user_middleware = cls._original_middleware
+        main_module.app.middleware_stack = main_module.app.build_middleware_stack()
+
     def setUp(self):
         Base.metadata.drop_all(bind=engine)
         Base.metadata.create_all(bind=engine)

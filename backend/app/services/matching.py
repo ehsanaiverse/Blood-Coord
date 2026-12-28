@@ -1,6 +1,6 @@
 # search-system logic (blood group, eligible, location)
 
-from datetime import date, timedelta
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.orm import Session
 from sqlalchemy import select
@@ -15,7 +15,7 @@ DONATION_COOLDOWN_DAYS = 120
 
 def donors_on_cooldown(db: Session) -> set[int]:
     """Donor IDs blocked by the 120-day donation cooldown."""
-    cutoff = date.today() - timedelta(days=DONATION_COOLDOWN_DAYS)
+    cutoff = datetime.now(timezone.utc).date() - timedelta(days=DONATION_COOLDOWN_DAYS)
     return get_donor_ids_with_recent_donation(db, cutoff)
 
 BLOOD_COMPATIBILITY: dict[str, list[str]] = {
