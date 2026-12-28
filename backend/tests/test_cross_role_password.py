@@ -249,7 +249,7 @@ class CrossRolePasswordTests(unittest.TestCase):
         self.assertEqual(res.status_code, 200, res.text)
         self.assertEqual(
             res.json()["message"],
-            "A verification code has been sent to your email.",
+            "If an account exists for this email, a verification code has been sent.",
         )
         code = self._latest_code("cross1@gmail.com", "reset", "requester")
 
@@ -277,14 +277,15 @@ class CrossRolePasswordTests(unittest.TestCase):
             200,
         )
 
-    def test_forgot_password_unknown_email_returns_not_found(self):
+    def test_forgot_password_unknown_email_not_revealed(self):
         for path in ("/api/v1/auth/forgot-password", "/api/v1/requester-auth/forgot-password"):
             res = self.client.post(path, json={"email": "nobody@gmail.com"})
-            self.assertEqual(res.status_code, 404, res.text)
+            self.assertEqual(res.status_code, 200, res.text)
             self.assertEqual(
-                res.json()["detail"],
-                "No account found for this email. Please sign up.",
+                res.json()["message"],
+                "If an account exists for this email, a verification code has been sent.",
             )
+            self.assertNotIn("No account", res.text)
         self.assertEqual(
             self.db.query(VerificationCode)
             .filter(VerificationCode.email == "nobody@gmail.com")

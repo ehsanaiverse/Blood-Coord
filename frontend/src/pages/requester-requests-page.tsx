@@ -58,6 +58,9 @@ export default function RequesterRequestsPage() {
   const [fulfillError, setFulfillError] = useState<string | null>(null);
   const [withdrawingId, setWithdrawingId] = useState<string | null>(null);
   const [resendTarget, setResendTarget] = useState<BloodRequest | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<BloodRequest | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
 
   const loadData = useCallback(async (signal?: AbortSignal) => {
     setRequestsLoading(true);
@@ -142,6 +145,21 @@ export default function RequesterRequestsPage() {
     }
   }
 
+  async function handleConfirmCancel() {
+    if (!cancelTarget) return;
+    setCancelling(true);
+    setCancelError(null);
+    try {
+      await requestsApi.updateStatus(cancelTarget.public_id, "CLOSED");
+      setCancelTarget(null);
+      setRefreshKey((k) => k + 1);
+    } catch {
+      setCancelError("Could not cancel the request. Please try again.");
+    } finally {
+      setCancelling(false);
+    }
+  }
+
   return (
     <AuthGate>
       <div className="min-h-[100dvh] bg-bone-50 text-ink-900">
@@ -216,6 +234,7 @@ export default function RequesterRequestsPage() {
                   setFulfillTarget(req);
                 }}
                 onResend={(req) => setResendTarget(req)}
+                onCancelRequest={(req) => { setCancelError(null); setCancelTarget(req); }}
               />
 
               {/* Donor Responses / Connection Status */}
@@ -263,6 +282,36 @@ export default function RequesterRequestsPage() {
         }}
       />
 
+      {cancelTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink-950/60 p-4" role="dialog" aria-modal="true" aria-label="Cancel blood request">
+          <div className="w-full max-w-sm rounded-2xl bg-bone-50 p-6 shadow-xl">
+            <h2 className="font-display text-lg font-semibold text-ink-950">Cancel this blood request?</h2>
+            <p className="mt-2 text-sm leading-relaxed text-ink-600">
+              {cancelTarget.blood_type} request at {cancelTarget.hospital} will be closed and donors will no longer see it.
+            </p>
+            {cancelError && <p className="mt-3 text-sm font-medium text-blood-700">{cancelError}</p>}
+            <div className="mt-5 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setCancelTarget(null)}
+                disabled={cancelling}
+                className="flex-1 rounded-full border border-ink-900/15 px-4 py-2.5 text-sm font-semibold text-ink-700 transition-colors hover:bg-bone-100 disabled:opacity-60"
+              >
+                Keep request
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmCancel}
+                disabled={cancelling}
+                className="flex-1 rounded-full bg-blood-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blood-500 disabled:opacity-60"
+              >
+                {cancelling ? "Cancelling…" : "Cancel request"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {resendTarget && (
         <DonorSelectionModal
           requestPublicId={resendTarget.public_id}
@@ -284,6 +333,7 @@ function RequesterRequestsList({
   onNewRequest,
   onMarkDonorFound,
   onResend,
+  onCancelRequest,
 }: {
   requests: BloodRequest[];
   loading: boolean;
@@ -291,6 +341,7 @@ function RequesterRequestsList({
   onNewRequest: () => void;
   onMarkDonorFound: (req: BloodRequest) => void;
   onResend: (req: BloodRequest) => void;
+  onCancelRequest: (req: BloodRequest) => void;
 }) {
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
@@ -506,6 +557,7 @@ function RequesterRequestsList({
                         rejectedCount={rejectedCountsByRequest.get(req.public_id) ?? 0}
                         onMarkDonorFound={onMarkDonorFound}
                         onResend={onResend}
+                        onCancelRequest={onCancelRequest}
                       />
                     </td>
                   </tr>
@@ -552,6 +604,7 @@ function RequesterRequestsList({
                     rejectedCount={rejectedCountsByRequest.get(req.public_id) ?? 0}
                     onMarkDonorFound={onMarkDonorFound}
                     onResend={onResend}
+                    onCancelRequest={onCancelRequest}
                   />
                 </div>
               </div>
@@ -568,11 +621,13 @@ function RequestActions({
   rejectedCount,
   onMarkDonorFound,
   onResend,
+  onCancelRequest,
 }: {
   req: BloodRequest;
   rejectedCount: number;
   onMarkDonorFound: (req: BloodRequest) => void;
   onResend: (req: BloodRequest) => void;
+  onCancelRequest: (req: BloodRequest) => void;
 }) {
   if (req.status !== "PENDING") {
     return <span className="text-xs text-ink-400">—</span>;
@@ -587,6 +642,13 @@ function RequestActions({
       >
         <CheckCircle size={14} weight="fill" />
         Donor Found
+      </button>
+      <button
+        type="button"
+        onClick={() => onCancelRequest(req)}
+        className="inline-flex items-center gap-1.5 rounded-full border border-ink-900/15 bg-bone-50 px-3.5 py-1.5 text-xs font-semibold text-ink-700 transition-colors hover:bg-bone-100"
+      >
+        Cancel Request
       </button>
       {rejectedCount > 0 ? (
         <button

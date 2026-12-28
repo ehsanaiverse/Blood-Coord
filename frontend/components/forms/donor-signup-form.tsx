@@ -67,7 +67,6 @@ export function DonorSignupForm() {
 
     try {
       await authApi.signupDonor(payload);
-      sessionStorage.setItem("bc_signup_password", payload.password);
       navigate(`/verify-email?role=donor&email=${encodeURIComponent(payload.email)}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");

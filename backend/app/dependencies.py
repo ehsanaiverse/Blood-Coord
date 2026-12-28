@@ -19,14 +19,20 @@ requester_oauth2_scheme = OAuth2PasswordBearer(
 http_bearer_optional = HTTPBearer(auto_error=False)
 
 
-def _extract_token(request: Request, bearer_token: str | None = None) -> str | None:
-    """Extract token from Authorization header or httpOnly cookie."""
+def _extract_token(request: Request, bearer_token: str | None = None, role: str | None = None) -> str | None:
+    """Extract token from Authorization header or the role's httpOnly cookie.
+
+    Donor and requester sessions use separate cookies so both can be signed
+    in from the same browser; the legacy shared cookie is a fallback for
+    sessions created before the split.
+    """
     if bearer_token:
         return bearer_token
-    cookie_token = request.cookies.get("access_token")
-    if cookie_token:
-        return cookie_token
-    return None
+    if role:
+        cookie_token = request.cookies.get(f"{role}_access_token")
+        if cookie_token:
+            return cookie_token
+    return request.cookies.get("access_token")
 
 
 def _decode_or_401(token: str) -> dict:
@@ -46,7 +52,7 @@ def get_current_donor(
     http_token: HTTPAuthorizationCredentials | None = Depends(http_bearer_optional),
     db: Session = Depends(get_db),
 ) -> Donor:
-    token = _extract_token(request, bearer_token or (http_token.credentials if http_token else None))
+    token = _extract_token(request, bearer_token or (http_token.credentials if http_token else None), role="donor")
     if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -70,7 +76,7 @@ def get_current_requester(
     http_token: HTTPAuthorizationCredentials | None = Depends(http_bearer_optional),
     db: Session = Depends(get_db),
 ) -> Requester:
-    token = _extract_token(request, bearer_token or (http_token.credentials if http_token else None))
+    token = _extract_token(request, bearer_token or (http_token.credentials if http_token else None), role="requester")
     if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -96,7 +102,12 @@ def get_current_donor_or_requester(
     db: Session = Depends(get_db),
 ) -> tuple[str, Union[Donor, Requester]]:
     """Accepts either a donor or requester token. Returns (role, user_object)."""
-    token = _extract_token(request, bearer_token or requester_bearer or (http_token.credentials if http_token else None))
+    role_hint = request.headers.get("x-role")
+    if role_hint in ("donor", "requester"):
+        token = _extract_token(request, bearer_token or requester_bearer or (http_token.credentials if http_token else None), role=role_hint)
+    else:
+        token = (_extract_token(request, bearer_token or requester_bearer or (http_token.credentials if http_token else None), role="donor")
+                 or request.cookies.get("requester_access_token"))
 
     if not token:
         raise HTTPException(

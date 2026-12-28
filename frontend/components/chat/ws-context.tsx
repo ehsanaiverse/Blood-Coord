@@ -128,14 +128,14 @@ export function ChatWebSocketProvider({ children }: { children: ReactNode }) {
     function connect() {
       if (cancelled) return;
       const rawApiBase = ((import.meta as { env?: Record<string, string> }).env?.VITE_API_URL ?? "").replace(/\/+$/, "");
-      let wsUrl: string;
+      let wsBase: string;
       if (rawApiBase) {
-        const wsBase = rawApiBase.replace(/^http:/i, "ws:").replace(/^https:/i, "wss:");
-        wsUrl = `${wsBase}/api/v1/chat/ws`;
+        wsBase = `${rawApiBase.replace(/^http:/i, "ws:").replace(/^https:/i, "wss:")}/api/v1/chat/ws`;
       } else {
         const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-        wsUrl = `${protocol}//${window.location.host}/api/v1/chat/ws`;
+        wsBase = `${protocol}//${window.location.host}/api/v1/chat/ws`;
       }
+      const wsUrl = `${wsBase}?role=${role}`;
       const socket = new WebSocket(wsUrl);
       wsRef.current = socket;
 

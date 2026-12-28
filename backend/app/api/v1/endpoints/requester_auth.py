@@ -139,15 +139,20 @@ def _limit_code_attempts(email: str) -> None:
 
 
 def _set_auth_cookies(response: Response, access_token: str, refresh_token: str) -> None:
-    response.set_cookie("access_token", access_token, httponly=True, secure=settings.COOKIE_SECURE,
+    response.set_cookie("requester_access_token", access_token, httponly=True, secure=settings.COOKIE_SECURE,
                         samesite=settings.COOKIE_SAMESITE, max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
                         domain=settings.COOKIE_DOMAIN)
-    response.set_cookie("refresh_token", refresh_token, httponly=True, secure=settings.COOKIE_SECURE,
+    response.set_cookie("requester_refresh_token", refresh_token, httponly=True, secure=settings.COOKIE_SECURE,
                         samesite=settings.COOKIE_SAMESITE, max_age=settings.REFRESH_TOKEN_EXPIRE_MINUTES * 60,
                         domain=settings.COOKIE_DOMAIN, path="/api/v1/requester-auth/refresh")
 
 
 def _clear_auth_cookies(response: Response) -> None:
+    response.delete_cookie("requester_access_token", domain=settings.COOKIE_DOMAIN,
+                           secure=settings.COOKIE_SECURE, samesite=settings.COOKIE_SAMESITE)
+    response.delete_cookie("requester_refresh_token", domain=settings.COOKIE_DOMAIN, path="/api/v1/requester-auth/refresh",
+                           secure=settings.COOKIE_SECURE, samesite=settings.COOKIE_SAMESITE)
+    # Legacy shared cookie from before role-scoped sessions.
     response.delete_cookie("access_token", domain=settings.COOKIE_DOMAIN,
                            secure=settings.COOKIE_SECURE, samesite=settings.COOKIE_SAMESITE)
     response.delete_cookie("refresh_token", domain=settings.COOKIE_DOMAIN, path="/api/v1/requester-auth/refresh",
@@ -158,15 +163,22 @@ def _clear_auth_cookies(response: Response) -> None:
 def signup_requester(requester_in: RequesterSignup, db: Session = Depends(get_db)):
     email = requester_in.email.strip().lower()
     _check_otp_rate_limit(email)
-    if get_requester_by_email(db, email):
+    existing = get_requester_by_email(db, email)
+    if existing and existing.email_verified:
         raise HTTPException(
-            status_code=400,
-            detail="Unable to complete registration. Please check your details and try again.",
+            status_code=409,
+            detail="An account with this email already exists. Please sign in.",
         )
     try:
         ensure_password_unique_across_roles(db, email, requester_in.password, "requester")
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+    if existing:
+        # Resume an unverified signup: fresh code, stored details untouched.
+        code = _generate_code()
+        _store_code(db, email, code, "signup")
+        _send_code(email, code, "signup")
+        return {"requester": existing, "message": "A new verification code has been sent to your email."}
     requester = create_requester(db, requester_in)
     code = _generate_code()
     _store_code(db, email, code, "signup")
@@ -203,7 +215,7 @@ def login(response: Response, form_data: OAuth2PasswordRequestForm = Depends(),
 
 @router.post("/refresh")
 def refresh_token(request: Request, response: Response, db: Session = Depends(get_db)):
-    refresh = request.cookies.get("refresh_token")
+    refresh = request.cookies.get("requester_refresh_token")
     if not refresh:
         raise HTTPException(status_code=401, detail="Refresh token not found")
     payload = decode_refresh_token(refresh)
@@ -223,10 +235,10 @@ def refresh_token(request: Request, response: Response, db: Session = Depends(ge
 
 @router.post("/logout")
 def logout(request: Request, response: Response):
-    refresh = request.cookies.get("refresh_token")
+    refresh = request.cookies.get("requester_refresh_token") or request.cookies.get("refresh_token")
     if refresh:
         blacklist_token(refresh)
-    access = request.cookies.get("access_token")
+    access = request.cookies.get("requester_access_token") or request.cookies.get("access_token")
     if not access:
         auth_header = request.headers.get("authorization", "")
         if auth_header.lower().startswith("bearer "):
@@ -241,16 +253,16 @@ def logout(request: Request, response: Response):
 def forgot_password(req: EmailRequest, db: Session = Depends(get_db)):
     email = req.email.strip().lower()
     _check_otp_rate_limit(email)
+    # Identical response whether or not the account exists, so this
+    # endpoint cannot be used to enumerate registered emails. The role is
+    # still resolved across both tables so a reset started from the wrong
+    # role page reaches the account that owns the email.
     role = find_account_role(db, email, "requester")
-    if role is None:
-        raise HTTPException(
-            status_code=404,
-            detail="No account found for this email. Please sign up.",
-        )
-    code = _generate_code()
-    _store_code(db, email, code, "reset", role=role)
-    _send_code(email, code, "reset")
-    return {"message": "A verification code has been sent to your email."}
+    if role is not None:
+        code = _generate_code()
+        _store_code(db, email, code, "reset", role=role)
+        _send_code(email, code, "reset")
+    return {"message": "If an account exists for this email, a verification code has been sent."}
 
 
 @router.post("/resend-otp")
@@ -309,7 +321,7 @@ def reset_password(req: ResetPasswordRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/verify-email")
-def verify_email(payload: VerifyCodeRequest, db: Session = Depends(get_db)):
+def verify_email(payload: VerifyCodeRequest, response: Response, db: Session = Depends(get_db)):
     email = payload.email.strip().lower()
     _check_otp_rate_limit(email)
     _check_otp_verify_rate_limit(email)
@@ -321,6 +333,10 @@ def verify_email(payload: VerifyCodeRequest, db: Session = Depends(get_db)):
     reset_rate_limit(f"otp_verify:{email}")
     requester.email_verified = True
     db.commit()
+    # Start the session here so the frontend never needs to keep the
+    # signup password in browser storage for an auto-login.
+    token_data = {"sub": str(requester.public_id), "role": "requester"}
+    _set_auth_cookies(response, create_access_token(data=token_data), create_refresh_token(data=token_data))
     return {"message": "Email verified successfully."}
 
 
@@ -381,7 +397,7 @@ def confirm_account_deletion(
 
     delete_requester_account(db, current_requester)
 
-    refresh = request.cookies.get("refresh_token")
+    refresh = request.cookies.get("requester_refresh_token")
     if refresh:
         blacklist_token(refresh)
     _clear_auth_cookies(response)
