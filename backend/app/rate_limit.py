@@ -18,6 +18,8 @@ from pathlib import Path
 
 from fastapi import HTTPException, status
 
+from app.core.redis_client import is_upstash_configured, redis_command
+
 RATE_LIMIT_FILE = Path(tempfile.gettempdir()) / "blood_coord_rate_limit.json"
 FLUSH_INTERVAL = 10
 MAX_ENTRIES = 10_000
@@ -43,11 +45,30 @@ _dirty = False
 REDIS_PREFIX = "blood_coord:rate_limit:"
 
 
-def _check_redis(ip: str, max_attempts: int = MAX_ATTEMPTS) -> bool:
-    """Check rate limit via Redis. Returns True if allowed, raises 429 if not."""
+def _check_upstash(rate_key: str, max_attempts: int = MAX_ATTEMPTS) -> bool:
+    if not is_upstash_configured():
+        return False
+    key = f"{REDIS_PREFIX}{rate_key}"
+    count = redis_command("INCR", key)
+    if count is None:
+        return False
+    if int(count) == 1:
+        redis_command("EXPIRE", key, WINDOW_SECONDS)
+    if int(count) > max_attempts:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many attempts. Try again in 5 minutes.",
+        )
+    return True
+
+
+def _check_redis(rate_key: str, max_attempts: int = MAX_ATTEMPTS) -> bool:
+    """Check rate limit via Upstash REST or TCP Redis. Returns True if handled."""
+    if _check_upstash(rate_key, max_attempts):
+        return True
     if _redis_client is None:
         return False
-    key = f"{REDIS_PREFIX}{ip}"
+    key = f"{REDIS_PREFIX}{rate_key}"
     now = time.time()
     pipe = _redis_client.pipeline()
     pipe.zremrangebyscore(key, 0, now - WINDOW_SECONDS)
@@ -63,12 +84,14 @@ def _check_redis(ip: str, max_attempts: int = MAX_ATTEMPTS) -> bool:
     return True
 
 
-def _reset_redis(ip: str) -> bool:
-    """Reset rate limit via Redis. Returns True if Redis is available."""
+def _reset_redis(rate_key: str) -> bool:
+    """Reset rate limit via Upstash REST or TCP Redis. Returns True if handled."""
+    if is_upstash_configured():
+        if redis_command("DEL", f"{REDIS_PREFIX}{rate_key}") is not None:
+            return True
     if _redis_client is None:
         return False
-    key = f"{REDIS_PREFIX}{ip}"
-    _redis_client.delete(key)
+    _redis_client.delete(f"{REDIS_PREFIX}{rate_key}")
     return True
 
 
@@ -102,13 +125,13 @@ def _flush() -> None:
 
 def _sweep(now: float) -> None:
     global _data
-    for ip in list(_data):
-        _data[ip] = [t for t in _data[ip] if now - t < WINDOW_SECONDS]
-        if not _data[ip]:
-            del _data[ip]
+    for rate_key in list(_data):
+        _data[rate_key] = [t for t in _data[rate_key] if now - t < WINDOW_SECONDS]
+        if not _data[rate_key]:
+            del _data[rate_key]
     while len(_data) > MAX_ENTRIES:
-        oldest_ip = min(_data, key=lambda ip: _data[ip][-1] if _data[ip] else 0)
-        del _data[oldest_ip]
+        oldest_key = min(_data, key=lambda k: _data[k][-1] if _data[k] else 0)
+        del _data[oldest_key]
 
 
 def _maybe_flush() -> None:
@@ -118,16 +141,16 @@ def _maybe_flush() -> None:
         _flush()
 
 
-def check_rate_limit(ip: str, max_attempts: int = MAX_ATTEMPTS) -> None:
-    """Raise 429 if too many attempts for this key."""
-    if _check_redis(ip, max_attempts):
+def check_rate_limit(rate_key: str, max_attempts: int = MAX_ATTEMPTS) -> None:
+    """Raise 429 if too many attempts for this key (typically an email-based key)."""
+    if _check_redis(rate_key, max_attempts):
         return
 
     with _lock:
         _load()
         now = time.time()
         _sweep(now)
-        attempts = _data.setdefault(ip, [])
+        attempts = _data.setdefault(rate_key, [])
         if len(attempts) >= max_attempts:
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -138,13 +161,13 @@ def check_rate_limit(ip: str, max_attempts: int = MAX_ATTEMPTS) -> None:
         attempts.append(now)
 
 
-def reset_rate_limit(ip: str) -> None:
+def reset_rate_limit(rate_key: str) -> None:
     """Clear rate limit after successful login."""
-    if _reset_redis(ip):
+    if _reset_redis(rate_key):
         return
 
     with _lock:
         _load()
-        _data.pop(ip, None)
+        _data.pop(rate_key, None)
         _dirty = True
         _maybe_flush()

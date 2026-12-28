@@ -116,7 +116,7 @@ def _build_otp_html(code: str, purpose: str) -> str:
               </table>
 
               <p style="margin:0 0 10px 0;font-size:13px;line-height:1.5;color:#5c4d42;">
-                This code expires in <strong style="color:#1a1410;">10 minutes</strong>. For your security, never share this code with anyone.
+                This code expires in <strong style="color:#1a1410;">2 minutes</strong>. For your security, never share this code with anyone.
               </p>
               <p style="margin:0;font-size:13px;line-height:1.5;color:#7a6a5d;">
                 {html.escape(footer_note)}
@@ -151,7 +151,7 @@ def _build_otp_text(code: str, purpose: str) -> str:
     return (
         f"{heading}\n\n"
         f"Your one-time verification code is: {code}\n\n"
-        "This code expires in 10 minutes. For your security, do not share it with anyone."
+        "This code expires in 2 minutes. For your security, do not share it with anyone."
     )
 
 
@@ -168,36 +168,104 @@ def _log_otp_to_terminal(email: str, code: str, purpose: str, smtp_configured: b
     logger.info("[EMAIL OTP] purpose=%s email=%s code=%s", purpose, email, code)
 
 
-def _send_via_brevo(email: str, subject: str, code: str, purpose: str) -> None:
+def _send_via_brevo(
+    to_email: str,
+    subject: str,
+    html_content: str,
+    text_content: str,
+) -> None:
+    from_email = settings.BREVO_SENDER_EMAIL or settings.SMTP_FROM_EMAIL or settings.SMTP_USERNAME
+    payload = {
+        "sender": {
+            "name": settings.BREVO_SENDER_NAME or settings.SMTP_FROM_NAME or "BloodCoord",
+            "email": from_email,
+        },
+        "to": [{"email": to_email}],
+        "subject": subject,
+        "htmlContent": html_content,
+        "textContent": text_content,
+    }
     try:
         response = httpx.post(
-            BREVO_API_URL,
+            "https://api.brevo.com/v3/smtp/email",
             headers={
-                "api-key": settings.BREVO_API_KEY,
+                "api-key": settings.BREVO_API_KEY.strip(),
                 "Content-Type": "application/json",
                 "Accept": "application/json",
             },
-            json={
-                "sender": {
-                    "name": settings.BREVO_SENDER_NAME,
-                    "email": settings.BREVO_SENDER_EMAIL,
-                },
-                "to": [{"email": email}],
-                "subject": subject,
-                "htmlContent": _build_otp_html(code, purpose),
-                "textContent": _build_otp_text(code, purpose),
-            },
-            timeout=15,
+            json=payload,
+            timeout=15.0,
         )
-    except (httpx.HTTPError, UnicodeError) as exc:
-        # Callers log the traceback, and httpx errors can quote the API key
-        # header, so report only the error type and drop the original.
-        raise EmailDeliveryError(f"Brevo API request failed: {type(exc).__name__}") from None
+    except UnicodeEncodeError:
+        logger.error("Brevo API key contains invalid characters")
+        raise EmailDeliveryError("Brevo email delivery failed: malformed API key") from None
+    except httpx.HTTPError as exc:
+        logger.error("Brevo network error: %s", type(exc).__name__)
+        raise EmailDeliveryError(
+            f"Brevo email delivery failed: {type(exc).__name__}"
+        ) from None
     if response.status_code != 201:
-        raise EmailDeliveryError(f"Brevo API returned HTTP {response.status_code}")
+        logger.error("Brevo API error %s", response.status_code)
+        raise EmailDeliveryError(f"Brevo email delivery failed ({response.status_code})")
+
+
+def _send_via_resend(
+    to_email: str,
+    subject: str,
+    html_content: str,
+    text_content: str,
+) -> None:
+    from_email = settings.SMTP_FROM_EMAIL or settings.SMTP_USERNAME
+    sender = (
+        f"{settings.SMTP_FROM_NAME} <{from_email}>"
+        if settings.SMTP_FROM_NAME
+        else from_email
+    )
+    response = httpx.post(
+        "https://api.resend.com/emails",
+        headers={
+            "Authorization": f"Bearer {settings.RESEND_API_KEY.strip()}",
+            "Content-Type": "application/json",
+        },
+        json={
+            "from": sender,
+            "to": [to_email],
+            "subject": subject,
+            "html": html_content,
+            "text": text_content,
+        },
+        timeout=15.0,
+    )
+    if response.status_code >= 400:
+        logger.error("Resend API error %s: %s", response.status_code, response.text)
+        raise OSError(f"Resend email delivery failed ({response.status_code})")
 
 
 def send_otp_email(email: str, code: str, purpose: str) -> None:
+    provider = (settings.EMAIL_PROVIDER or "auto").strip().lower()
+    if provider == "console":
+        _log_otp_to_terminal(email, code, purpose, False)
+        return
+
+    brevo_configured = bool(settings.BREVO_API_KEY.strip())
+    resend_configured = bool(settings.RESEND_API_KEY.strip())
+    smtp_configured = bool(settings.SMTP_HOST and settings.SMTP_FROM_EMAIL)
+
+    use_brevo = provider == "brevo" or (provider == "auto" and brevo_configured)
+    use_resend = provider == "resend" or (
+        provider == "auto" and not brevo_configured and resend_configured
+    )
+    use_smtp = provider == "smtp" or (
+        provider == "auto" and not use_brevo and not use_resend and smtp_configured
+    )
+    will_send = use_brevo or use_resend or use_smtp
+
+    if settings.EMAIL_LOG_TO_TERMINAL or not will_send:
+        _log_otp_to_terminal(email, code, purpose, will_send)
+
+    if not will_send:
+        return
+
     if purpose == "signup":
         subject = "Verify your BloodCoord account"
     elif purpose == "delete_account":
@@ -205,18 +273,18 @@ def send_otp_email(email: str, code: str, purpose: str) -> None:
     else:
         subject = "Reset your BloodCoord password"
 
-    if settings.EMAIL_PROVIDER.lower() == "brevo":
-        _send_via_brevo(email, subject, code, purpose)
+    text_body = _build_otp_text(code, purpose)
+    html_body = _build_otp_html(code, purpose)
+
+    if use_brevo:
+        _send_via_brevo(email, subject, html_body, text_body)
         return
 
-    smtp_configured = settings.EMAIL_PROVIDER.lower() != "console" and bool(
-        settings.SMTP_HOST and settings.SMTP_FROM_EMAIL
-    )
+    if use_resend:
+        _send_via_resend(email, subject, html_body, text_body)
+        return
 
-    if settings.EMAIL_LOG_TO_TERMINAL or not smtp_configured:
-        _log_otp_to_terminal(email, code, purpose, smtp_configured)
-
-    if not smtp_configured:
+    if not use_smtp:
         return
 
     message = EmailMessage()
@@ -231,7 +299,8 @@ def send_otp_email(email: str, code: str, purpose: str) -> None:
     message.add_alternative(_build_otp_html(code, purpose), subtype="html")
 
     ssl_context = ssl.create_default_context()
-    if settings.SMTP_USE_SSL:
+    smtp_password = settings.SMTP_PASSWORD.replace(" ", "")
+    if settings.SMTP_USE_SSL or settings.SMTP_PORT == 465:
         with smtplib.SMTP_SSL(
             settings.SMTP_HOST,
             settings.SMTP_PORT,
@@ -239,7 +308,7 @@ def send_otp_email(email: str, code: str, purpose: str) -> None:
             context=ssl_context,
         ) as smtp:
             if settings.SMTP_USERNAME:
-                smtp.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD)
+                smtp.login(settings.SMTP_USERNAME, smtp_password)
             smtp.send_message(message)
         return
 
@@ -247,5 +316,5 @@ def send_otp_email(email: str, code: str, purpose: str) -> None:
         if settings.SMTP_USE_TLS:
             smtp.starttls(context=ssl_context)
         if settings.SMTP_USERNAME:
-            smtp.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD)
+            smtp.login(settings.SMTP_USERNAME, smtp_password)
         smtp.send_message(message)

@@ -7,6 +7,7 @@ from app.core.database import get_db
 from app.dependencies import get_current_requester
 from app.models.notification import Notification
 from app.models.requester import Requester
+from app.rate_limit import check_rate_limit
 from app.schemas.requester import RequesterMeOut
 
 from sqlalchemy.orm import Session
@@ -30,6 +31,7 @@ def update_my_profile(
     current_requester: Requester = Depends(get_current_requester),
     db: Session = Depends(get_db),
 ):
+    check_rate_limit(f"profile_upd:requester:{current_requester.id}", max_attempts=20)
     if payload.name is not None:
         current_requester.name = payload.name
     if payload.address is not None:

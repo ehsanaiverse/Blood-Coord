@@ -2,9 +2,11 @@
 
 import logging
 import secrets
+from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.exceptions import RequestValidationError
 from starlette.middleware.base import BaseHTTPMiddleware
 
@@ -30,6 +32,16 @@ logger = logging.getLogger(__name__)
 # In production, use `alembic upgrade head` instead.
 ensure_email_auth_schema()
 Base.metadata.create_all(bind=engine)
+try:
+    with engine.begin() as _conn:
+        if engine.dialect.name == "postgresql":
+            _conn.execute(
+                __import__("sqlalchemy").text(
+                    "UPDATE chat_threads SET public_id = gen_random_uuid() WHERE public_id IS NULL"
+                )
+            )
+except Exception:
+    pass
 backfill_donation_records()
 
 # Heal chat threads created before public_id was set on the raw INSERT.
@@ -89,7 +101,17 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["X-XSS-Protection"] = "1; mode=block"
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-        response.headers["Content-Security-Policy"] = "default-src 'self'"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; "
+            "script-src 'self'; "
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+            "font-src 'self' https://fonts.gstatic.com; "
+            "img-src 'self' data:; "
+            "connect-src 'self' ws: wss:"
+        )
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private"
+            response.headers["Pragma"] = "no-cache"
         return response
 
 
@@ -131,7 +153,7 @@ class CSRFMiddleware(BaseHTTPMiddleware):
                 value=csrf_token,
                 httponly=False,
                 secure=settings.COOKIE_SECURE,
-                samesite="lax",
+                samesite=settings.COOKIE_SAMESITE,
                 max_age=3600,
                 domain=settings.COOKIE_DOMAIN,
             )
@@ -165,3 +187,19 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 @app.get("/api/v1/health")
 def health_check():
     return {"status": "ok"}
+
+
+STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+if STATIC_DIR.is_dir():
+    assets_dir = STATIC_DIR / "assets"
+    if assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def serve_spa(full_path: str):
+        if full_path.startswith("api/"):
+            return JSONResponse(status_code=404, content={"detail": "Not found"})
+        candidate = (STATIC_DIR / full_path).resolve()
+        if full_path and candidate.is_file() and STATIC_DIR.resolve() in candidate.parents:
+            return FileResponse(str(candidate))
+        return FileResponse(str(STATIC_DIR / "index.html"))

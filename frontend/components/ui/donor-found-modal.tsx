@@ -65,7 +65,7 @@ export function DonorFoundModal({
         </button>
 
         <div className="mb-3 flex items-center gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blood-50 text-blood-600">
             <CheckCircle size={20} weight="fill" />
           </span>
           <h3 id="donor-found-title" className="text-lg font-semibold text-ink-900">
@@ -148,7 +148,7 @@ export function DonorFoundModal({
             type="button"
             onClick={() => onConfirm(donors.length > 0 ? selectedPublicId : undefined)}
             disabled={!canConfirm}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-blood-600 px-4 py-2 text-sm font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25)] transition hover:bg-blood-500 disabled:cursor-not-allowed disabled:opacity-60"
           >
             <CheckCircle size={15} weight="fill" />
             {submitting ? "Updating…" : "Donor Found"}

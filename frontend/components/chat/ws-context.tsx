@@ -127,8 +127,15 @@ export function ChatWebSocketProvider({ children }: { children: ReactNode }) {
 
     function connect() {
       if (cancelled) return;
-      const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-      const wsUrl = `${protocol}//${window.location.host}/api/v1/chat/ws?role=${role}`;
+      const rawApiBase = ((import.meta as { env?: Record<string, string> }).env?.VITE_API_URL ?? "").replace(/\/+$/, "");
+      let wsBase: string;
+      if (rawApiBase) {
+        wsBase = `${rawApiBase.replace(/^http:/i, "ws:").replace(/^https:/i, "wss:")}/api/v1/chat/ws`;
+      } else {
+        const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+        wsBase = `${protocol}//${window.location.host}/api/v1/chat/ws`;
+      }
+      const wsUrl = `${wsBase}?role=${role}`;
       const socket = new WebSocket(wsUrl);
       wsRef.current = socket;
 

@@ -100,4 +100,8 @@ export const requestsApi = {
   async rejectRequest(donorRequestPublicId: string, signal?: AbortSignal): Promise<DonorRequest> {
     return api.patch<DonorRequest>(`/donor-requests/${donorRequestPublicId}/reject`, {}, signal);
   },
+
+  async withdrawRequest(donorRequestPublicId: string, signal?: AbortSignal): Promise<{ message: string }> {
+    return api.delete<{ message: string }>(`/donor-requests/${donorRequestPublicId}`, signal);
+  },
 };

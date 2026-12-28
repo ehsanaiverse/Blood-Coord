@@ -99,9 +99,12 @@ def get_last_donation_date(db: Session, donor_id: int) -> date | None:
     if latest is None or latest[0] is None:
         return None
     completed_at = latest[0]
-    if hasattr(completed_at, "date"):
-        return completed_at.date()
-    return None
+    if not hasattr(completed_at, "date"):
+        return None
+    # Timestamps are stored in UTC; report the date in the server's local zone.
+    if completed_at.tzinfo is None:
+        completed_at = completed_at.replace(tzinfo=timezone.utc)
+    return completed_at.astimezone().date()
 
 
 def get_donor_ids_with_recent_donation(db: Session, cutoff: date) -> set[int]:

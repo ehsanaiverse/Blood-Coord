@@ -35,7 +35,7 @@ def test_sendpk_posts_expected_form_data(monkeypatch, sendpk_settings):
         return FakeResponse()
 
     monkeypatch.setattr(sms.httpx, "post", fake_post)
-    message = "Your Blood-Coord verification code is 123456. It expires in 10 minutes."
+    message = "Your Blood-Coord verification code is 123456. It expires in 2 minutes."
     assert sms.send_sms("+923001234567", message) is True
     assert captured["url"] == "https://sendpk.com/api/sms.php"
     assert captured["data"] == {

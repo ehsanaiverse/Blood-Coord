@@ -41,6 +41,13 @@ services:
         sync: false
       - key: SMTP_FROM
         sync: false
+      # Optional: Upstash Redis for rate limiting, Resend as email fallback
+      - key: UPSTASH_REDIS_REST_URL
+        sync: false
+      - key: UPSTASH_REDIS_REST_TOKEN
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
       - key: COOKIE_SECURE
         value: "true"
       - key: CORS_ORIGINS

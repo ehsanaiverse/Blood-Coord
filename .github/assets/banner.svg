@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-label="BloodCoord — Blood Response Desk">
+  <defs>
+    <clipPath id="banner-clip">
+      <rect width="1280" height="320" rx="24"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#banner-clip)">
+    <rect width="1280" height="320" fill="#171c22"/>
+    <rect width="1280" height="6" fill="#f0c81a"/>
+
+    <!-- Subtle wayfinding grid -->
+    <g stroke="#202832" stroke-width="1">
+      <line x1="48" y1="6" x2="48" y2="320"/>
+      <line x1="1232" y1="6" x2="1232" y2="320"/>
+      <line x1="0" y1="284" x2="1280" y2="284"/>
+    </g>
+
+    <!-- Logo mark -->
+    <g transform="translate(64 68) scale(0.96)">
+      <rect width="200" height="200" rx="42" fill="#f2f0e9"/>
+      <path d="M100 32 C100 32 54 86 54 114 A46 46 0 0 0 146 114 C146 86 100 32 100 32 Z" fill="#a32a2a"/>
+      <rect x="82" y="107" width="36" height="12" rx="3" fill="#f2f0e9"/>
+      <rect x="94" y="95" width="12" height="36" rx="3" fill="#f2f0e9"/>
+      <circle cx="162" cy="38" r="16" fill="#f0c81a" stroke="#171c22" stroke-width="6"/>
+    </g>
+
+    <!-- Brand copy -->
+    <text x="296" y="92" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" font-weight="700" letter-spacing="4" fill="#f0c81a">BLOOD RESPONSE DESK</text>
+    <text x="294" y="164" font-family="Inter, Segoe UI, Helvetica Neue, Arial, sans-serif" font-size="72" font-weight="800" letter-spacing="-2.5" fill="#f2f0e9">BloodCoord</text>
+    <text x="296" y="206" font-family="Inter, Segoe UI, Helvetica Neue, Arial, sans-serif" font-size="19" fill="#b8c1cc">Verified blood donors. Fast, private requester response.</text>
+
+    <!-- Tags -->
+    <g font-family="Inter, Segoe UI, Helvetica Neue, Arial, sans-serif" font-size="12" font-weight="700" letter-spacing="1.2">
+      <rect x="296" y="232" width="180" height="36" rx="18" fill="#1e252e" stroke="#323c49"/>
+      <circle cx="318" cy="250" r="4.5" fill="#f0c81a"/>
+      <text x="332" y="254" fill="#d4dbe3">EMAIL OTP AUTH</text>
+
+      <rect x="490" y="232" width="206" height="36" rx="18" fill="#1e252e" stroke="#323c49"/>
+      <circle cx="512" cy="250" r="4.5" fill="#d64545"/>
+      <text x="526" y="254" fill="#d4dbe3">ROLE-BASED ACCESS</text>
+    </g>
+
+    <!-- Response route card -->
+    <rect x="928" y="44" width="284" height="232" rx="16" fill="#1e252e" stroke="#2c3643"/>
+    <text x="952" y="78" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700" letter-spacing="2" fill="#8f9aa6">RESPONSE ROUTE</text>
+
+    <line x1="962" y1="104" x2="962" y2="220" stroke="#3a4654" stroke-width="2"/>
+
+    <circle cx="962" cy="104" r="7" fill="#f0c81a"/>
+    <text x="982" y="109" font-family="Inter, Segoe UI, Helvetica Neue, Arial, sans-serif" font-size="15" font-weight="600" fill="#f2f0e9">Verified donor</text>
+    <text x="982" y="129" font-family="Inter, Segoe UI, Helvetica Neue, Arial, sans-serif" font-size="12" fill="#9aa5b1">Email verified, eligible group</text>
+
+    <circle cx="962" cy="162" r="7" fill="#d64545"/>
+    <text x="982" y="167" font-family="Inter, Segoe UI, Helvetica Neue, Arial, sans-serif" font-size="15" font-weight="600" fill="#f2f0e9">Request matched</text>
+    <text x="982" y="187" font-family="Inter, Segoe UI, Helvetica Neue, Arial, sans-serif" font-size="12" fill="#9aa5b1">Blood type + cooldown check</text>
+
+    <circle cx="962" cy="220" r="7" fill="#1e252e" stroke="#f0c81a" stroke-width="3"/>
+    <text x="982" y="225" font-family="Inter, Segoe UI, Helvetica Neue, Arial, sans-serif" font-size="15" font-weight="600" fill="#f2f0e9">Private in-app chat</text>
+    <text x="982" y="245" font-family="Inter, Segoe UI, Helvetica Neue, Arial, sans-serif" font-size="12" fill="#9aa5b1">Phone numbers stay hidden</text>
+  </g>
+</svg>

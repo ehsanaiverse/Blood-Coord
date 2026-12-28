@@ -10,6 +10,7 @@ import type {
 } from "@/types";
 
 const ROLE_KEY = "bc_role";
+const API_BASE = ((import.meta as { env?: Record<string, string> }).env?.VITE_API_URL ?? "").replace(/\/+$/, "");
 
 type Role = "donor" | "requester";
 
@@ -76,13 +77,7 @@ function getCsrfToken(): string {
 export async function ensureCsrfToken(): Promise<string> {
   let token = getCsrfToken();
   if (!token) {
-    try {
-      // /api/* is proxied to the backend in dev (Vite) and prod (Render
-      // rewrite); a bare /health would hit the static site and set no cookie.
-      await window.fetch("/api/v1/health", { cache: "no-store", credentials: "include" });
-    } catch {
-      // backend unreachable — the real request below will surface the error
-    }
+    await window.fetch(`${API_BASE}/api/v1/health`, { credentials: "include", cache: "no-store" });
     token = getCsrfToken();
   }
   return token;
@@ -96,7 +91,11 @@ async function fetchWithCsrf(url: string, options: RequestInit = {}): Promise<Re
       headers.set("X-CSRF-Token", csrfToken);
     }
   }
-  return window.fetch(url, { ...options, headers, credentials: "include" });
+  return window.fetch(url.startsWith("/") ? `${API_BASE}${url}` : url, {
+    ...options,
+    headers,
+    credentials: "include",
+  });
 }
 
 export const authApi = {

@@ -20,6 +20,7 @@ class Settings(BaseSettings):
         "http://127.0.0.1:3000",
     ]
     COOKIE_SECURE: bool = False  # Set True in production (HTTPS)
+    COOKIE_SAMESITE: str = "lax"  # Set "none" if frontend and backend are on different domains (with COOKIE_SECURE=True)
     COOKIE_DOMAIN: str | None = None
     # Email delivery for verification codes:
     # "auto" sends via SMTP when SMTP_HOST and a sender are set, else prints
@@ -40,9 +41,10 @@ class Settings(BaseSettings):
     BREVO_API_KEY: str = ""
     BREVO_SENDER_EMAIL: str = ""
     BREVO_SENDER_NAME: str = "BloodCoord"
+    RESEND_API_KEY: str = ""
     EMAIL_LOG_TO_TERMINAL: bool = True
-    # SMS delivery (alternative channel): "console" logs the message
-    # (development only), "twilio" sends a real SMS.
+    # SMS delivery (alternative channel, not used for OTP by default):
+    # "console" logs the message, "sendpk" / "twilio" send real SMS.
     SMS_PROVIDER: str = "console"
     SENDPK_API_KEY: str = ""
     SENDPK_SENDER_ID: str = "8584"
@@ -50,6 +52,8 @@ class Settings(BaseSettings):
     TWILIO_ACCOUNT_SID: str = ""
     TWILIO_AUTH_TOKEN: str = ""
     TWILIO_FROM_NUMBER: str = ""
+    UPSTASH_REDIS_REST_URL: str = ""
+    UPSTASH_REDIS_REST_TOKEN: str = ""
 
     model_config = SettingsConfigDict(
         env_file=(BASE_DIR / ".env", ".env"),
@@ -96,6 +100,8 @@ class Settings(BaseSettings):
             )
         if errors:
             raise ValueError("; ".join(errors))
+        if self.DATABASE_URL.startswith("postgres://"):
+            self.DATABASE_URL = self.DATABASE_URL.replace("postgres://", "postgresql://", 1)
         if self.ACCESS_TOKEN_EXPIRE_MINUTES < 30:
             self.ACCESS_TOKEN_EXPIRE_MINUTES = 30
         return self

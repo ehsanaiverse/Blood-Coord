@@ -23,6 +23,10 @@ const RequesterRequestsPage = lazy(() => import("./pages/requester-requests-page
 const RequesterChatsPage = lazy(() => import("./pages/requester-chats-page"));
 const VerifyEmailPage = lazy(() => import("./pages/verify-email-page"));
 const ChatPage = lazy(() => import("./pages/chat-page"));
+const ContactPage = lazy(() => import("./pages/contact-page"));
+const PrivacyPage = lazy(() => import("./pages/privacy-page"));
+const TermsPage = lazy(() => import("./pages/terms-page"));
+const GuidelinesPage = lazy(() => import("./pages/guidelines-page"));
 
 function ProtectedRoute({ allowedRole }: { allowedRole: "donor" | "requester" }) {
   const { role, loading } = useAuth();
@@ -109,6 +113,10 @@ export function App() {
         <Suspense fallback={<PageLoader />}>
           <Routes>
             <Route path="/" element={<LandingPage />} />
+            <Route path="/contact" element={<ContactPage />} />
+            <Route path="/privacy" element={<PrivacyPage />} />
+            <Route path="/terms" element={<TermsPage />} />
+            <Route path="/guidelines" element={<GuidelinesPage />} />
 
             <Route path="/login" element={<LoginPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />

@@ -1,6 +1,7 @@
 # WebSocket + REST chat endpoints
 
 import logging
+import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, status
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
@@ -25,6 +26,7 @@ from app.models.donor import Donor
 from app.models.requester import Requester
 from app.models.chat import Message, ChatThread
 from app.models.notification import Notification
+from app.rate_limit import check_rate_limit
 from app.schemas.chat import ChatThreadCreate, ChatThreadOut, MessageCreate, MessageOut
 
 router = APIRouter(prefix="/chat", tags=["chat"])
@@ -264,6 +266,18 @@ def get_unread_message_count(
     return {"count": 0}
 
 
+def _ensure_thread_public_id(db: Session, thread: ChatThread) -> str:
+    if thread.public_id is None:
+        thread.public_id = (
+            uuid.uuid4()
+            if db.bind and db.bind.dialect.name == "postgresql"
+            else str(uuid.uuid4())
+        )
+        db.commit()
+        db.refresh(thread)
+    return str(thread.public_id)
+
+
 @router.get("/threads")
 def list_threads(
     limit: int = Query(50, ge=1, le=100),
@@ -277,6 +291,7 @@ def list_threads(
         threads = get_threads_for_donor(db, user.id, limit=limit, offset=offset)
         result = []
         for thread in threads:
+            thread_pid = _ensure_thread_public_id(db, thread)
             requester = db.query(Requester).filter(Requester.id == thread.requester_id).first()
             messages = sorted(thread.messages, key=lambda m: m.created_at, reverse=True)
             last_msg = messages[0] if messages else None
@@ -285,7 +300,7 @@ def list_threads(
                 if m.sender_role == "requester" and not m.is_read
             )
             result.append({
-                "public_id": str(thread.public_id),
+                "public_id": thread_pid,
                 "participant_name": requester.name if requester else "Unknown",
                 "donor_blood_group": "",
                 "last_message": last_msg.content if last_msg else "",
@@ -298,6 +313,7 @@ def list_threads(
         threads = get_threads_for_requester(db, user.id, limit=limit, offset=offset)
         result = []
         for thread in threads:
+            thread_pid = _ensure_thread_public_id(db, thread)
             donor = db.query(Donor).filter(Donor.id == thread.donor_id).first()
             messages = sorted(thread.messages, key=lambda m: m.created_at, reverse=True)
             last_msg = messages[0] if messages else None
@@ -306,7 +322,7 @@ def list_threads(
                 if m.sender_role == "donor" and not m.is_read
             )
             result.append({
-                "public_id": str(thread.public_id),
+                "public_id": thread_pid,
                 "participant_name": donor.name if donor else "Unknown",
                 "donor_blood_group": donor.blood_group if donor else "",
                 "last_message": last_msg.content if last_msg else "",
@@ -326,6 +342,7 @@ async def send_message(
     db: Session = Depends(get_db),
 ):
     role, user = auth
+    check_rate_limit(f"chat_msg:{role}:{user.id}", max_attempts=60)
     thread = get_thread_by_public_id(db, thread_public_id)
     if thread is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Thread not found")
@@ -363,6 +380,7 @@ def read_messages(
     db: Session = Depends(get_db),
 ):
     role, user = auth
+    check_rate_limit(f"chat_msg:{role}:{user.id}", max_attempts=60)
     thread = get_thread_by_public_id(db, thread_public_id)
     if thread is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Thread not found")
@@ -399,6 +417,7 @@ async def chat_websocket(
         return
 
     role, user = auth
+    check_rate_limit(f"chat_msg:{role}:{user.id}", max_attempts=60)
     thread = get_thread_by_public_id(db, thread_public_id)
     if thread is None:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
