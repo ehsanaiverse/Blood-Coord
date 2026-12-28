@@ -1,5 +1,6 @@
 """Integration tests for donation history, cooldown and requester deletion."""
 
+import atexit
 import os
 import shutil
 import sys
@@ -12,12 +13,25 @@ from unittest.mock import patch
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND_DIR))
 
-_TMP_DIR = Path(tempfile.mkdtemp(prefix="blood_coord_test_"))
+# Share one temp DB across test modules: the SQLAlchemy engine is created once
+# at first import, so a module-specific DATABASE_URL would be ignored by later
+# modules. Cleanup is deferred until process exit (after engine.dispose()) so
+# SQLite never sees its database file deleted underneath an open connection.
+_TMP_DIR = Path(
+    os.environ.get("BLOOD_COORD_TEST_TMP")
+    or tempfile.mkdtemp(prefix="blood_coord_test_")
+)
+os.environ["BLOOD_COORD_TEST_TMP"] = str(_TMP_DIR)
 os.environ["DATABASE_URL"] = f"sqlite:///{_TMP_DIR / 'test.db'}"
 os.environ["SECRET_KEY"] = "test-secret"
 os.environ["REFRESH_SECRET_KEY"] = "test-refresh-secret"
 os.environ["SMTP_HOST"] = ""
 os.environ["SMTP_FROM_EMAIL"] = ""
+# Never hit the live Upstash/Redis instance from tests: its counters persist
+# across runs (5 attempts / 5 min) and cause flaky 429s on repeated local runs.
+os.environ["UPSTASH_REDIS_REST_URL"] = ""
+os.environ["UPSTASH_REDIS_REST_TOKEN"] = ""
+os.environ["REDIS_URL"] = ""
 
 import app.main as main_module  # noqa: E402
 import app.rate_limit as rate_limit  # noqa: E402
@@ -33,8 +47,16 @@ from app.models.requester import Requester  # noqa: E402
 from app.services.matching import donors_on_cooldown, find_matching_requests_for_donor  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-rate_limit.RATE_LIMIT_FILE = _TMP_DIR / "rate_limit.json"
+rate_limit.RATE_LIMIT_FILE = _TMP_DIR / "test_donation_history_rate_limit.json"
 rate_limit._data = {}
+
+
+def _cleanup_test_files():
+    engine.dispose()
+    shutil.rmtree(_TMP_DIR, ignore_errors=True)
+
+
+atexit.register(_cleanup_test_files)
 
 class DonationHistoryTests(unittest.TestCase):
     @classmethod
@@ -56,13 +78,6 @@ class DonationHistoryTests(unittest.TestCase):
 
     def tearDown(self):
         self.db.close()
-
-    @classmethod
-    def tearDownClass(cls):
-        # The app is shared by the whole test run: give the other tests CSRF back.
-        main_module.app.user_middleware = cls._original_middleware
-        main_module.app.middleware_stack = main_module.app.build_middleware_stack()
-        shutil.rmtree(_TMP_DIR, ignore_errors=True)
 
     def _headers(self, bearer_token: str) -> dict:
         return {"Authorization": f"Bearer {bearer_token}"}

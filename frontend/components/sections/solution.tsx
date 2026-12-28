@@ -36,9 +36,9 @@ export function Solution() {
     <section id="solution" className="bg-bone-100">
       <div className="container-shell grid gap-14 py-24 md:py-32 lg:grid-cols-2 lg:items-center lg:gap-20">
         <div className="relative">
-          <div className="overflow-hidden rounded-[2rem] border border-ink-900/10">
+          <div className="overflow-hidden rounded-[2rem] border border-ink-900/10 h-[520px] md:h-[640px]">
             <img
-              src="https://images.unsplash.com/photo-1615461066159-fea0960485d5?auto=format&fit=crop&w=1000&q=80"
+              src="/solution-image.jpg"
               alt="Healthcare worker drawing blood from a donor's arm"
               loading="lazy"
               decoding="async"

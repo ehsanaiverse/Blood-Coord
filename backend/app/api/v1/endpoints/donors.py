@@ -16,6 +16,7 @@ from app.models.donation_record import DonationRecord
 from app.models.donor import Donor
 from app.models.donor_request import DonorRequest
 from app.models.notification import Notification
+from app.rate_limit import check_rate_limit
 from app.schemas.blood_request import BloodRequestOut  # reuse existing schema
 from app.schemas.donor import DonationHistoryItem, DonorMeOut, DonorOut
 from app.schemas.notification import NotificationOut
@@ -55,6 +56,7 @@ def update_my_profile(
     current_donor: Donor = Depends(get_current_donor),
     db: Session = Depends(get_db),
 ):
+    check_rate_limit(f"profile_upd:donor:{current_donor.id}", max_attempts=20)
     update_data = payload.model_dump(exclude_unset=True)
     for key, value in update_data.items():
         setattr(current_donor, key, value)

@@ -56,6 +56,7 @@ export default function RequesterRequestsPage() {
   const [fulfillTarget, setFulfillTarget] = useState<BloodRequest | null>(null);
   const [fulfilling, setFulfilling] = useState(false);
   const [fulfillError, setFulfillError] = useState<string | null>(null);
+  const [withdrawingId, setWithdrawingId] = useState<string | null>(null);
   const [resendTarget, setResendTarget] = useState<BloodRequest | null>(null);
 
   const loadData = useCallback(async (signal?: AbortSignal) => {
@@ -126,6 +127,18 @@ export default function RequesterRequestsPage() {
       setFulfillError("Could not mark the donor as found. Please try again.");
     } finally {
       setFulfilling(false);
+    }
+  }
+
+  async function handleWithdraw(conn: DonorRequest) {
+    setWithdrawingId(conn.public_id);
+    try {
+      await requestsApi.withdrawRequest(conn.public_id);
+      setRefreshKey((k) => k + 1);
+    } catch {
+      // ignore transient error
+    } finally {
+      setWithdrawingId(null);
     }
   }
 
@@ -209,11 +222,13 @@ export default function RequesterRequestsPage() {
               <ConnectionStatusList
                 connections={connections}
                 loading={connectionsLoading}
+                withdrawingId={withdrawingId}
                 pendingRequestIds={new Set(
                   requests
                     .filter((r) => r.status === "PENDING")
                     .map((r) => r.public_id)
                 )}
+                onWithdraw={handleWithdraw}
                 onResend={(conn) => {
                   const req = requests.find(
                     (r) => r.public_id === conn.blood_request_public_id
@@ -562,12 +577,13 @@ function RequestActions({
   if (req.status !== "PENDING") {
     return <span className="text-xs text-ink-400">—</span>;
   }
+
   return (
     <div className="flex flex-wrap items-center gap-2">
       <button
         type="button"
         onClick={() => onMarkDonorFound(req)}
-        className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-500"
+        className="inline-flex items-center gap-1.5 rounded-full bg-blood-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25)] transition-colors hover:bg-blood-500"
       >
         <CheckCircle size={14} weight="fill" />
         Donor Found
@@ -589,12 +605,16 @@ function RequestActions({
 function ConnectionStatusList({
   connections,
   loading,
+  withdrawingId,
   pendingRequestIds,
+  onWithdraw,
   onResend,
 }: {
   connections: DonorRequest[];
   loading: boolean;
+  withdrawingId: string | null;
   pendingRequestIds: Set<string>;
+  onWithdraw: (conn: DonorRequest) => void;
   onResend: (conn: DonorRequest) => void;
 }) {
   return (
@@ -684,7 +704,16 @@ function ConnectionStatusList({
                       {new Date(conn.created_at).toLocaleDateString()}
                     </td>
                     <td className="whitespace-nowrap px-6 py-4">
-                      {conn.status === "REJECTED" && pendingRequestIds.has(conn.blood_request_public_id) ? (
+                      {conn.status === "PENDING" || conn.status === "ACCEPTED" ? (
+                        <button
+                          type="button"
+                          onClick={() => onWithdraw(conn)}
+                          disabled={withdrawingId === conn.public_id}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-ink-900/15 bg-bone-50 px-3 py-1.5 text-xs font-semibold text-ink-700 transition-colors hover:border-blood-600/30 hover:bg-blood-50 hover:text-blood-700 disabled:opacity-50"
+                        >
+                          {withdrawingId === conn.public_id ? "Withdrawing..." : "Withdraw"}
+                        </button>
+                      ) : conn.status === "REJECTED" && pendingRequestIds.has(conn.blood_request_public_id) ? (
                         <button
                           type="button"
                           onClick={() => onResend(conn)}
@@ -732,7 +761,18 @@ function ConnectionStatusList({
                           : "Pending"}
                   </span>
                 </div>
-                {conn.status === "REJECTED" && pendingRequestIds.has(conn.blood_request_public_id) ? (
+                {conn.status === "PENDING" || conn.status === "ACCEPTED" ? (
+                  <div className="mt-3 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => onWithdraw(conn)}
+                      disabled={withdrawingId === conn.public_id}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-ink-900/15 bg-bone-50 px-3.5 py-1.5 text-xs font-semibold text-ink-700 transition-colors hover:border-blood-600/30 hover:bg-blood-50 hover:text-blood-700 disabled:opacity-50"
+                    >
+                      {withdrawingId === conn.public_id ? "Withdrawing..." : "Withdraw"}
+                    </button>
+                  </div>
+                ) : conn.status === "REJECTED" && pendingRequestIds.has(conn.blood_request_public_id) ? (
                   <div className="mt-3 flex justify-end">
                     <button
                       type="button"

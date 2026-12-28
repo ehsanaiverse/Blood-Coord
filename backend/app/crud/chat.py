@@ -21,15 +21,16 @@ def get_or_create_thread(db: Session, donor_id: int, requester_id: int, blood_re
         return thread
 
     # Use raw SQL INSERT with ON CONFLICT to handle race condition
+    new_public_id = str(uuid.uuid4())
     try:
         db.execute(
             text(
                 "INSERT INTO chat_threads (public_id, donor_id, requester_id, blood_request_id, created_at) "
-                "VALUES (:public_id, :donor_id, :requester_id, :blood_request_id, CURRENT_TIMESTAMP) "
+                "VALUES (:public_id, :donor_id, :requester_id, :blood_request_id, now()) "
                 "ON CONFLICT DO NOTHING"
             ),
             {
-                "public_id": str(uuid.uuid4()),  # raw SQL bypasses the model's Python-side default
+                "public_id": new_public_id,
                 "donor_id": donor_id,
                 "requester_id": requester_id,
                 "blood_request_id": blood_request_id,
@@ -50,6 +51,10 @@ def get_or_create_thread(db: Session, donor_id: int, requester_id: int, blood_re
         .first()
     )
     if thread:
+        if thread.public_id is None:
+            thread.public_id = uuid.uuid4() if db.bind and db.bind.dialect.name == "postgresql" else str(uuid.uuid4())
+            db.commit()
+            db.refresh(thread)
         return thread
 
     # Fallback: create normally (should rarely happen)

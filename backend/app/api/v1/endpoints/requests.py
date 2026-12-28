@@ -23,6 +23,7 @@ from app.schemas.blood_request import BloodRequestCreate, BloodRequestOut, Blood
 from app.services.matching import find_matching_donors, BLOOD_COMPATIBILITY, donors_on_cooldown
 from app.schemas.donor import DonorOut
 from app.models.blood_request import BloodRequest
+from app.rate_limit import check_rate_limit
 
 
 router = APIRouter(prefix="/requests", tags=["requests"])
@@ -34,6 +35,7 @@ def submit_blood_request(
     current_requester: Requester = Depends(get_current_requester),
     db: Session = Depends(get_db),
     ):
+    check_rate_limit(f"create_req:{current_requester.id}", max_attempts=10)
     blood_request = create_blood_request(db, request_in, current_requester.id)
     return blood_request
 
@@ -128,6 +130,7 @@ def notify_selected_donors(
     current_requester: Requester = Depends(get_current_requester),
     db: Session = Depends(get_db),
 ):
+    check_rate_limit(f"notify_donors:{current_requester.id}", max_attempts=15)
     blood_request = db.query(BloodRequest).filter(
         BloodRequest.public_id == request_public_id
     ).first()
@@ -151,8 +154,19 @@ def notify_selected_donors(
     if not donor_public_ids:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No donors selected")
 
-    donors = db.query(Donor).filter(Donor.public_id.in_(donor_public_ids)).all()
+    compatible_groups = BLOOD_COMPATIBILITY.get(blood_request.blood_type, [])
     on_cooldown = donors_on_cooldown(db)
+
+    donors = (
+        db.query(Donor)
+        .filter(
+            Donor.public_id.in_(donor_public_ids),
+            Donor.blood_group.in_(compatible_groups),
+            Donor.eligible_status.is_(True),
+            Donor.available_to_donate.is_(True),
+        )
+        .all()
+    )
 
     urgency_label = " urgently" if blood_request.urgency in ("CRITICAL", "URGENT") else ""
     notified = 0
@@ -268,6 +282,19 @@ async def update_status(
                         blood_request_id=blood_request.id,
                     )
                 )
+            elif dr.status == "PENDING":
+                db.delete(dr)
+                db.add(
+                    Notification(
+                        donor_id=dr.donor_id,
+                        title="Blood request fulfilled",
+                        message=(
+                            f"The blood request at {blood_request.hospital} has been fulfilled."
+                        ),
+                        type="request",
+                        blood_request_id=blood_request.id,
+                    )
+                )
             elif dr.status != "REJECTED":
                 dr.status = "REJECTED"
                 db.add(
@@ -302,11 +329,13 @@ async def update_status(
             .all()
         )
         for dr in pending_donors:
+            donor_id = dr.donor_id
+            db.delete(dr)
             db.add(
                 Notification(
-                    donor_id=dr.donor_id,
-                    title="Blood request closed",
-                    message=f"The blood request at {blood_request.hospital} has been closed.",
+                    donor_id=donor_id,
+                    title="Blood request withdrawn",
+                    message=f"The blood request at {blood_request.hospital} has been withdrawn.",
                     type="request",
                     blood_request_id=blood_request.id,
                 )

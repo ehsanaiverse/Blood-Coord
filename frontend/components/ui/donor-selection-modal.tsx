@@ -101,7 +101,7 @@ export function DonorSelectionModal({ requestPublicId, onClose, onNotified }: Do
               Select Donors to Notify
             </h2>
             <p className="text-sm text-ink-500">
-              {totalDonors} donor{totalDonors !== 1 ? "s" : ""} available for {data?.request_blood_type} blood
+              {totalDonors} compatible &amp; eligible donor{totalDonors !== 1 ? "s" : ""} available for {data?.request_blood_type} blood
             </p>
           </div>
           <button

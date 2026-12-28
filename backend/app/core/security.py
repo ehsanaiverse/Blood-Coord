@@ -2,11 +2,13 @@
 
 from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
+import hashlib
 
 import jwt
 from passlib.context import CryptContext
 
 from app.core.config import settings
+from app.core.redis_client import redis_command
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
@@ -44,8 +46,19 @@ def create_refresh_token(data: dict) -> str:
     return jwt.encode(to_encode, settings.REFRESH_SECRET_KEY, algorithm=settings.ALGORITHM)
 
 
-def decode_access_token(token: str) -> dict | None:
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def is_token_blacklisted(token: str) -> bool:
     if token in _token_blacklist:
+        return True
+    res = redis_command("GET", f"bl:{_token_hash(token)}")
+    return res is not None
+
+
+def decode_access_token(token: str) -> dict | None:
+    if is_token_blacklisted(token):
         return None
     try:
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
@@ -57,7 +70,7 @@ def decode_access_token(token: str) -> dict | None:
 
 
 def decode_refresh_token(token: str) -> dict | None:
-    if token in _token_blacklist:
+    if is_token_blacklisted(token):
         return None
     try:
         payload = jwt.decode(token, settings.REFRESH_SECRET_KEY, algorithms=[settings.ALGORITHM])
@@ -69,10 +82,24 @@ def decode_refresh_token(token: str) -> dict | None:
 
 
 def blacklist_token(token: str) -> None:
-    """Add a token to the blacklist. LRU-evicts oldest when at capacity."""
+    """Add a token to both the persistent Redis blacklist and in-memory fallback."""
     if token in _token_blacklist:
         _token_blacklist.move_to_end(token)
-        return
-    if len(_token_blacklist) >= _BLACKLIST_MAX_SIZE:
-        _token_blacklist.popitem(last=False)
-    _token_blacklist[token] = None
+    else:
+        if len(_token_blacklist) >= _BLACKLIST_MAX_SIZE:
+            _token_blacklist.popitem(last=False)
+        _token_blacklist[token] = None
+
+    ttl_seconds = max(settings.ACCESS_TOKEN_EXPIRE_MINUTES, settings.REFRESH_TOKEN_EXPIRE_MINUTES) * 60
+    try:
+        unverified = jwt.decode(token, options={"verify_signature": False})
+        exp = unverified.get("exp")
+        if isinstance(exp, (int, float)):
+            remaining = int(exp - datetime.now(timezone.utc).timestamp())
+            if remaining <= 0:
+                return
+            ttl_seconds = remaining
+    except Exception:
+        pass
+
+    redis_command("SET", f"bl:{_token_hash(token)}", "1", "EX", ttl_seconds)

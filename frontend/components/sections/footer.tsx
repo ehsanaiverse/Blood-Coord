@@ -13,17 +13,17 @@ const baseColumns = [
   {
     heading: "About",
     links: [
-      { label: "How it works", href: "#how-it-works" },
-      { label: "The problem", href: "#problem" },
-      { label: "FAQ", href: "#faq" },
+      { label: "How it works", href: "/#how-it-works" },
+      { label: "The problem", href: "/#problem" },
+      { label: "FAQ", href: "/#faq" },
     ],
   },
   {
     heading: "Resources",
     links: [
-      { label: "Donation guidelines", href: "#" },
-      { label: "Eligibility checks", href: "#" },
-      { label: "Contact", href: "#" },
+      { label: "Donation guidelines", href: "/guidelines" },
+      { label: "Eligibility checks", href: "/guidelines" },
+      { label: "Contact", href: "/contact" },
     ],
   },
 ];
@@ -86,10 +86,10 @@ export function Footer() {
         <div className="mt-14 flex flex-col gap-4 border-t border-ink-900/10 pt-7 text-sm text-ink-500 sm:flex-row sm:items-center sm:justify-between">
           <p>© {new Date().getFullYear()} Blood Coord. Giving isn't transactional it's a system.</p>
           <div className="flex items-center gap-5">
-            <Link to="#" className="transition-colors hover:text-ink-900">
+            <Link to="/privacy" className="transition-colors hover:text-ink-900">
               Privacy
             </Link>
-            <Link to="#" className="transition-colors hover:text-ink-900">
+            <Link to="/terms" className="transition-colors hover:text-ink-900">
               Terms
             </Link>
           </div>

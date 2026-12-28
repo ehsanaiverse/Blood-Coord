@@ -1,7 +1,8 @@
 import { ensureCsrfToken } from "./auth-client";
 // fetch wrapper to FastAPI
 
-const API_V1 = "/api/v1";
+const API_BASE = ((import.meta as { env?: Record<string, string> }).env?.VITE_API_URL ?? "").replace(/\/+$/, "");
+const API_V1 = `${API_BASE}/api/v1`;
 const REQUEST_TIMEOUT_MS = 30_000;
 const MAX_RETRIES_NETWORK = 1;
 const MAX_RETRIES_SERVER = 2;
@@ -42,6 +43,21 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function getCsrfToken(): string {
+  if (typeof document === "undefined") return "";
+  const match = document.cookie.match(/(?:^|;\s*)csrf_token=([^;]+)/);
+  return match ? decodeURIComponent(match[1]) : "";
+}
+
+async function ensureCsrfToken(): Promise<string> {
+  let token = getCsrfToken();
+  if (!token && typeof window !== "undefined") {
+    await window.fetch(`${API_BASE}/health`, { credentials: "include", cache: "no-store" });
+    token = getCsrfToken();
+  }
+  return token;
+}
+
 let inFlightRefresh: Promise<boolean> | null = null;
 
 async function tryRefreshSession(): Promise<boolean> {
@@ -54,7 +70,7 @@ async function tryRefreshSession(): Promise<boolean> {
     try {
       const csrf = await ensureCsrfToken();
       const refreshPath =
-        role === "donor" ? "/api/v1/auth/refresh" : "/api/v1/requester-auth/refresh";
+        role === "donor" ? `${API_V1}/auth/refresh` : `${API_V1}/requester-auth/refresh`;
       const res = await window.fetch(refreshPath, {
         method: "POST",
         credentials: "include",

@@ -70,15 +70,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     try {
-      // Try to refresh the token first
+      // Validate current access token first instead of rotating on every page visit
       if (currentRole === "donor") {
-        await authApi.refreshDonor();
-        const profile = await authApi.getDonorMe();
-        setUser(profile);
+        try {
+          setUser(await authApi.getDonorMe());
+        } catch {
+          await authApi.refreshDonor();
+          setUser(await authApi.getDonorMe());
+        }
       } else {
-        await authApi.refreshRequester();
-        const profile = await authApi.getRequesterMe();
-        setUser(profile);
+        try {
+          setUser(await authApi.getRequesterMe());
+        } catch {
+          await authApi.refreshRequester();
+          setUser(await authApi.getRequesterMe());
+        }
       }
       lastRefreshedAtRef.current = Date.now();
       setRole(currentRole);

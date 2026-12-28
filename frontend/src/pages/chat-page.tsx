@@ -43,8 +43,8 @@ export default function ChatPage() {
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!chatId) {
-      navigate("/login");
+    if (!chatId || chatId === "None" || chatId === "undefined") {
+      navigate(role ? `/dashboard/${role}/chats` : "/login", { replace: true });
       return;
     }
     if (!role) return;

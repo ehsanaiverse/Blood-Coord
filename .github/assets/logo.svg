@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200" role="img" aria-label="BloodCoord logo">
+  <rect width="200" height="200" rx="42" fill="#f2f0e9"/>
+  <path d="M100 32 C100 32 54 86 54 114 A46 46 0 0 0 146 114 C146 86 100 32 100 32 Z" fill="#a32a2a"/>
+  <rect x="82" y="107" width="36" height="12" rx="3" fill="#f2f0e9"/>
+  <rect x="94" y="95" width="12" height="36" rx="3" fill="#f2f0e9"/>
+  <circle cx="162" cy="38" r="16" fill="#f0c81a" stroke="#171c22" stroke-width="6"/>
+</svg>
