@@ -43,21 +43,6 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function getCsrfToken(): string {
-  if (typeof document === "undefined") return "";
-  const match = document.cookie.match(/(?:^|;\s*)csrf_token=([^;]+)/);
-  return match ? decodeURIComponent(match[1]) : "";
-}
-
-async function ensureCsrfToken(): Promise<string> {
-  let token = getCsrfToken();
-  if (!token && typeof window !== "undefined") {
-    await window.fetch(`${API_BASE}/health`, { credentials: "include", cache: "no-store" });
-    token = getCsrfToken();
-  }
-  return token;
-}
-
 let inFlightRefresh: Promise<boolean> | null = null;
 
 async function tryRefreshSession(): Promise<boolean> {

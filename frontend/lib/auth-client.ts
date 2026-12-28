@@ -77,7 +77,7 @@ function getCsrfToken(): string {
 export async function ensureCsrfToken(): Promise<string> {
   let token = getCsrfToken();
   if (!token) {
-    await window.fetch(`${API_BASE}/health`, { credentials: "include", cache: "no-store" });
+    await window.fetch(`${API_BASE}/api/v1/health`, { credentials: "include", cache: "no-store" });
     token = getCsrfToken();
   }
   return token;
